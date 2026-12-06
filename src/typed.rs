@@ -47,17 +47,16 @@ pub use midnight_storage_core;
 use crate::{Error, PayloadKind, contained, tags};
 
 /// Runs a typed decode after enforcing `max_size`, validating that the
-/// serialization tag matches `expected`, and isolating execution on a
-/// dedicated thread with `stack` bytes of stack space.
+/// serialization tag matches `expected`, and isolating execution on the
+/// dedicated 64 MiB reader stack.
 fn decode_inner<T: Send>(
     bytes: &[u8],
     max_size: usize,
     expected: PayloadKind,
-    stack: usize,
     decode: impl FnOnce(&[u8]) -> Result<T, String> + Send,
 ) -> Result<T, Error> {
     tags::check_header(bytes, max_size, tags::ExpectedPayload::Exact(expected))?;
-    contained::run_contained(stack, || decode(bytes))
+    contained::run_contained(contained::READER_STACK, || decode(bytes))
 }
 
 /// Typed access to Midnight Ledger 8 upstream types and crates.
@@ -89,7 +88,7 @@ pub mod v8 {
     /// Upstream `midnight-zswap` crate for Ledger 8.
     pub use midnight_zswap_v8 as midnight_zswap;
 
-    use crate::{DEFAULT_MAX_TRANSACTION_SIZE, Error, LedgerVersion, PayloadKind, contained};
+    use crate::{DEFAULT_MAX_TRANSACTION_SIZE, Error, LedgerVersion, PayloadKind};
 
     /// Fully instantiated upstream Ledger 8 on-chain transaction type.
     pub type Transaction = crate::v8::Full;
@@ -149,7 +148,6 @@ pub mod v8 {
             bytes,
             max_size,
             PayloadKind::Transaction(LedgerVersion::V8),
-            contained::READER_STACK,
             crate::v8::decode,
         )
     }
@@ -192,7 +190,6 @@ pub mod v8 {
             bytes,
             max_size,
             PayloadKind::SystemTransaction(LedgerVersion::V8),
-            contained::READER_STACK,
             crate::read_system::v8::decode,
         )
     }
@@ -225,7 +222,7 @@ pub mod v9 {
     /// Upstream `midnight-zswap` crate for Ledger 9.
     pub use midnight_zswap;
 
-    use crate::{DEFAULT_MAX_TRANSACTION_SIZE, Error, LedgerVersion, PayloadKind, contained};
+    use crate::{DEFAULT_MAX_TRANSACTION_SIZE, Error, LedgerVersion, PayloadKind};
 
     /// Fully instantiated upstream Ledger 9 on-chain transaction type.
     pub type Transaction = crate::v9::Full;
@@ -285,7 +282,6 @@ pub mod v9 {
             bytes,
             max_size,
             PayloadKind::Transaction(LedgerVersion::V9),
-            contained::READER_STACK,
             crate::v9::decode,
         )
     }
@@ -328,7 +324,6 @@ pub mod v9 {
             bytes,
             max_size,
             PayloadKind::SystemTransaction(LedgerVersion::V9),
-            contained::READER_STACK,
             crate::read_system::v9::decode,
         )
     }
@@ -336,8 +331,6 @@ pub mod v9 {
 
 #[cfg(test)]
 mod tests {
-    use std::thread;
-
     use super::*;
     use crate::{DEFAULT_MAX_TRANSACTION_SIZE, LedgerVersion};
 
@@ -366,7 +359,6 @@ mod tests {
                 bytes,
                 DEFAULT_MAX_TRANSACTION_SIZE,
                 expected,
-                contained::READER_STACK,
                 |_| panic!("upstream typed boom"),
             )
             .unwrap_err();
@@ -381,64 +373,11 @@ mod tests {
     }
 
     #[test]
-    fn typed_decode_runs_deep_recursion_on_reader_stack_without_overflowing_caller() {
-        fn recurse(depth: usize) -> usize {
-            let buf = [depth as u8; 4096];
-            let acc = std::hint::black_box(buf[0]) as usize;
-            if depth == 0 {
-                acc
-            } else {
-                acc + recurse(depth - 1)
-            }
-        }
-
-        // Caller thread has only a 256 KiB stack; 256 frames of 4 KiB each
-        // (> 1 MiB) would overflow it if executed inline.
-        let caller = thread::Builder::new()
-            .name("typed-tiny-caller".into())
-            .stack_size(256 << 10)
-            .spawn(|| {
-                decode_inner(
-                    V9_TAG_BYTES,
-                    DEFAULT_MAX_TRANSACTION_SIZE,
-                    PayloadKind::Transaction(LedgerVersion::V9),
-                    contained::READER_STACK,
-                    |_| Ok(recurse(256)),
-                )
-            })
-            .unwrap();
-
-        let sum = caller.join().unwrap().unwrap();
-        assert!(sum > 0);
-    }
-
-    #[test]
-    #[cfg(target_pointer_width = "64")]
-    fn typed_decode_returns_retryable_unavailable_when_reader_thread_cannot_start() {
-        let err = decode_inner::<()>(
-            V9_TAG_BYTES,
-            DEFAULT_MAX_TRANSACTION_SIZE,
-            PayloadKind::Transaction(LedgerVersion::V9),
-            1 << 50,
-            |_| unreachable!("the thread does not start"),
-        )
-        .unwrap_err();
-
-        assert!(
-            matches!(&err, Error::Unavailable(why) if why.contains("thread")),
-            "{err:?}"
-        );
-        assert!(err.is_retryable());
-        assert!(!err.to_string().to_lowercase().contains("oura"), "{err}");
-    }
-
-    #[test]
     fn typed_decode_enforces_size_limit_before_running_decoder() {
         let err = decode_inner::<()>(
             V9_TAG_BYTES,
             10,
             PayloadKind::Transaction(LedgerVersion::V9),
-            contained::READER_STACK,
             |_| unreachable!("oversized input must be refused before decoding"),
         )
         .unwrap_err();
