@@ -11,12 +11,15 @@
 //!   description, enforcing configurable [`Limits`] and running each decode on
 //!   a dedicated thread with a large stack so panics and deep nesting are
 //!   safely contained.
+//! - [`read_system_transaction`] and [`read_system_transaction_with_limits`]
+//!   do the same for chain-generated system transactions, returning a plain,
+//!   version-neutral [`SystemTransaction`] description.
 //! - The `typed` module (available when at least one ledger feature is
-//!   enabled) hands back transactions as the upstream ledger's own Rust types
-//!   per version and re-exports the pinned upstream crates. Typed decode
-//!   enforces the byte size limit and the same thread containment as Read; the
-//!   item limits in [`Limits`] apply only to Read, and walking upstream types
-//!   is the caller's responsibility.
+//!   enabled) hands back transactions and system transactions as the upstream
+//!   ledger's own Rust types per version and re-exports the pinned upstream
+//!   crates. Typed decode enforces the byte size limit and the same thread
+//!   containment as Read; the item limits in [`Limits`] apply only to Read,
+//!   and walking upstream types is the caller's responsibility.
 
 #![warn(missing_docs)]
 
@@ -32,6 +35,9 @@ mod contained;
 mod events;
 mod limits;
 mod model;
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+mod read_system;
+mod system;
 mod tags;
 #[cfg(feature = "ledger-8")]
 mod v8;
@@ -48,6 +54,10 @@ pub use model::{
     MaintenanceUpdate, Part, ShieldedDelta, ShieldedInput, ShieldedOffer, ShieldedOutput,
     ShieldedTransient, Transaction, TransactionIdentifier, TransactionKind, UnshieldedInput,
     UnshieldedOutput,
+};
+pub use system::{
+    ShieldedOutputInstruction, SystemTransaction, SystemTransactionKind,
+    UnshieldedOutputInstruction,
 };
 
 /// A Midnight ledger version known to this crate.
@@ -301,6 +311,96 @@ pub fn read_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tran
         }
         PayloadKind::SystemTransaction(_) => Err(Error::Malformed(format!(
             "expected a transaction, got a system transaction tagged `{tag}`"
+        ))),
+        PayloadKind::Unknown => Err(Error::UnsupportedVersion(tag.to_string())),
+    }
+}
+
+/// Reads a serialized Midnight system transaction into a version-neutral
+/// [`SystemTransaction`] using [`Limits::default`].
+///
+/// Dispatches by exact serialization tag to the matching ledger version's
+/// crates, verifies list lengths against [`Limits::max_items`] before walking
+/// them, and runs decoding on a dedicated thread so panics and deep nesting
+/// are safely contained.
+///
+/// # Errors
+///
+/// - [`Error::TooLarge`] if `bytes` exceeds [`DEFAULT_MAX_TRANSACTION_SIZE`].
+/// - [`Error::NotTagged`] if `bytes` has no valid `midnight:<tag>:` prefix.
+/// - [`Error::UnsupportedVersion`] if the tag is not known to this crate.
+/// - [`Error::VersionNotCompiledIn`] if the tag belongs to a known ledger
+///   version whose Cargo feature was not enabled.
+/// - [`Error::Malformed`] if deserialization fails, a list exceeds
+///   [`Limits::max_items`], or the payload is a user transaction rather than a
+///   system transaction.
+/// - [`Error::LedgerFailed`] if the upstream ledger crate panics.
+/// - [`Error::Unavailable`] if the reader thread could not be started.
+///
+/// # Examples
+///
+/// ```no_run
+/// use midnight_decoding::{SystemTransactionKind, read_system_transaction};
+///
+/// # fn main() -> Result<(), midnight_decoding::Error> {
+/// let bytes: &[u8] = &[];
+/// let tx = read_system_transaction(bytes)?;
+/// println!("ledger: {}, hash: {:02x?}", tx.ledger_version, tx.hash);
+/// if let SystemTransactionKind::PayBlockRewardsToTreasury { amount } = tx.kind {
+///     println!("paid {amount} Night to treasury");
+/// }
+/// # Ok(())
+/// # }
+/// ```
+pub fn read_system_transaction(bytes: &[u8]) -> Result<SystemTransaction, Error> {
+    read_system_transaction_with_limits(bytes, Limits::default())
+}
+
+/// Reads a serialized Midnight system transaction into a version-neutral
+/// [`SystemTransaction`] while enforcing caller-supplied [`Limits`].
+///
+/// See [`read_system_transaction`] for details on dispatch, thread
+/// containment, and error variants.
+pub fn read_system_transaction_with_limits(
+    bytes: &[u8],
+    limits: Limits,
+) -> Result<SystemTransaction, Error> {
+    if bytes.len() > limits.max_transaction_size {
+        return Err(Error::TooLarge {
+            size: bytes.len(),
+            limit: limits.max_transaction_size,
+        });
+    }
+
+    let tag = tags::split_tag(bytes).ok_or(Error::NotTagged)?;
+
+    match tags::lookup(tag) {
+        PayloadKind::SystemTransaction(LedgerVersion::V8) => {
+            #[cfg(feature = "ledger-8")]
+            {
+                contained::run_contained(contained::READER_STACK, || {
+                    read_system::v8::read(bytes, limits)
+                })
+            }
+            #[cfg(not(feature = "ledger-8"))]
+            {
+                Err(Error::VersionNotCompiledIn(LedgerVersion::V8))
+            }
+        }
+        PayloadKind::SystemTransaction(LedgerVersion::V9) => {
+            #[cfg(feature = "ledger-9")]
+            {
+                contained::run_contained(contained::READER_STACK, || {
+                    read_system::v9::read(bytes, limits)
+                })
+            }
+            #[cfg(not(feature = "ledger-9"))]
+            {
+                Err(Error::VersionNotCompiledIn(LedgerVersion::V9))
+            }
+        }
+        PayloadKind::Transaction(_) => Err(Error::Malformed(format!(
+            "expected a system transaction, got a transaction tagged `{tag}`"
         ))),
         PayloadKind::Unknown => Err(Error::UnsupportedVersion(tag.to_string())),
     }

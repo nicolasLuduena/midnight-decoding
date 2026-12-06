@@ -80,12 +80,51 @@ let strict = Limits {
 let tx = read_transaction_with_limits(bytes, strict)?;
 ```
 
+### System transactions
+
+`read_system_transaction` and `read_system_transaction_with_limits` read chain-generated system transactions of any compiled-in ledger version into one version-neutral `SystemTransaction` (hash as computed by the ledger, ledger version, and `SystemTransactionKind`), using the same errors, size limit, item limit on lists, and 64 MiB reader thread containment.
+
+```rust
+use midnight_decoding::{SystemTransactionKind, read_system_transaction};
+
+let tx = read_system_transaction(bytes)?;
+println!("ledger: {}, hash: {:02x?}", tx.ledger_version, tx.hash);
+
+match &tx.kind {
+    SystemTransactionKind::OverwriteParameters { parameters } => {
+        println!("updated ledger parameters ({} bytes)", parameters.len());
+    }
+    SystemTransactionKind::DistributeNight { claim_kind, outputs } => {
+        println!("distributed Night ({claim_kind:?}) to {} outputs", outputs.len());
+    }
+    SystemTransactionKind::PayBlockRewardsToTreasury { amount } => {
+        println!("paid {amount} Night in block rewards to treasury");
+    }
+    SystemTransactionKind::PayFromTreasuryShielded { token_type, outputs, .. } => {
+        println!("paid token {:02x?} to {} shielded outputs", token_type, outputs.len());
+    }
+    SystemTransactionKind::PayFromTreasuryUnshielded { token_type, outputs } => {
+        println!("paid token {:02x?} to {} unshielded outputs", token_type, outputs.len());
+    }
+    SystemTransactionKind::DistributeReserve { amount } => {
+        println!("distributed {amount} Night from reserve");
+    }
+    SystemTransactionKind::UnlockToTreasury { amount } => {
+        println!("unlocked {amount} Night to treasury");
+    }
+    SystemTransactionKind::UnlockToReserve { amount } => {
+        println!("unlocked {amount} Night to reserve");
+    }
+    other => println!("system transaction kind: {}", other.name()),
+}
+```
+
 ## Typed
 
 When a tool needs capabilities the neutral model leaves out (such as applying transactions to ledger state or inspecting proofs), `midnight_decoding::typed` decodes bytes into each ledger version's own upstream types and re-exports the pinned upstream crates so callers do not pin any upstream crate themselves.
 
 - Shared upstream crates (`midnight_base_crypto`, `midnight_serialize`, `midnight_storage_core`) are re-exported once at `midnight_decoding::typed`.
-- Each compiled-in ledger version has its own module (`typed::v8` behind `ledger-8`, `typed::v9` behind `ledger-9`) with its fully instantiated `Transaction` type, `decode_transaction`, `decode_transaction_with_max_size`, and re-exports of every upstream crate for that version.
+- Each compiled-in ledger version has its own module (`typed::v8` behind `ledger-8`, `typed::v9` behind `ledger-9`) with its fully instantiated `Transaction` and `SystemTransaction` types, `decode_transaction`, `decode_transaction_with_max_size`, `decode_system_transaction`, `decode_system_transaction_with_max_size`, and re-exports of every upstream crate for that version.
 - Typed decode enforces the byte size limit and runs on the same dedicated 64 MiB stack thread as Read. The item, hashing, transcript, and logged-byte limits in `Limits` apply only to Read; walking upstream types is the caller's responsibility.
 
 ```rust
@@ -162,7 +201,7 @@ When a new Midnight ledger version (such as Ledger 10) is released, follow these
 1. **Pin upstream crates in `Cargo.toml`**: add exact (`=x.y.z`) optional dependencies for every upstream crate that defines a serialized type in the new version, using renamed dependencies (such as `-v10`) wherever a crate coexists with an earlier version. Add a `ledger-<N>` Cargo feature enabling those dependencies (plus any shared crates), and add `ledger-<N>` to `default`.
 2. **Add the version enum variant**: add `LedgerVersion::V<N>` in `src/lib.rs` and update `LedgerVersion::as_u32`.
 3. **Register serialization tags**: add the exact transaction and system transaction tag rows to `KNOWN_TAGS` in `src/tags.rs`, and add a feature-gated test verifying those rows against the new upstream types' `Tagged::tag()` output.
-4. **Add the per-version reader and typed modules**: create `src/v<N>.rs` behind `#[cfg(feature = "ledger-<N>")]`. If the upstream types share the same names and shape as existing versions, include `src/read.rs` via `#[path = "read.rs"]` and provide the version's crate aliases, `Signature` type, `LEDGER_VERSION`, `LOGGED` callback, and any version-specific pre-decode guard. If the upstream type shapes differ, implement a dedicated reader in `src/v<N>.rs`. Wire dispatch for `LedgerVersion::V<N>` in `read_transaction_with_limits` in `src/lib.rs`, add `typed::v<N>` (type alias, decode functions, and upstream crate re-exports) in `src/typed.rs`, and update any feature gates in `src/events.rs`, `src/model.rs`, `src/typed.rs`, and `src/lib.rs`.
+4. **Add the per-version reader and typed modules**: create `src/v<N>.rs` behind `#[cfg(feature = "ledger-<N>")]`. If the upstream types share the same names and shape as existing versions, include `src/read.rs` via `#[path = "read.rs"]` and provide the version's crate aliases, `Signature` type, `LEDGER_VERSION`, `LOGGED` callback, and any version-specific pre-decode guard. If the upstream type shapes differ, implement a dedicated reader in `src/v<N>.rs`. Add the version's system transaction reader in `src/read_system.rs`, wire dispatch for `LedgerVersion::V<N>` in `read_transaction_with_limits` and `read_system_transaction_with_limits` in `src/lib.rs`, add `typed::v<N>` (transaction and system transaction type aliases, decode functions, and upstream crate re-exports) in `src/typed.rs`, and update any feature gates in `src/events.rs`, `src/model.rs`, `src/read_system.rs`, `src/typed.rs`, and `src/lib.rs`.
 5. **Add real fixtures and tests**: store a real serialized transaction fixture under `tests/fixtures/` (documented in `tests/fixtures/README.md`). Add `inspect` and `read_transaction` tests in `tests/inspect.rs` and `tests/read.rs` (including a `#[cfg(not(feature = "ledger-<N>"))]` test for `Error::VersionNotCompiledIn`, hostile-input tests, and cross-version dispatch tests). Add `tests/read_constructed/v<N>.rs` including `tests/read_constructed/shared.rs` and wire it in `tests/read_constructed.rs`.
 6. **Update CI and lockfile**: add the new feature to `.github/workflows/ci.yml` so CI runs `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` for every feature combination (including `--no-default-features`, each version alone, and all versions together). Commit the updated `Cargo.lock`.
 7. **Update documentation**: add the new version, tags, and exact upstream crate pins to the support tables in `README.md`.

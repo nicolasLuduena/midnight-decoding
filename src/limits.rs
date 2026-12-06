@@ -38,17 +38,20 @@ pub const DEFAULT_MAX_TRANSCRIPT_OPS: usize = 1 << 20;
 /// transaction is still returned.
 pub const DEFAULT_MAX_LOGGED_BYTES: usize = DEFAULT_MAX_TRANSACTION_SIZE;
 
-/// Bounds enforced when reading a transaction from untrusted bytes.
+/// Bounds enforced when reading a transaction or system transaction from
+/// untrusted bytes.
 ///
 /// [`Limits::default`] applies conservative limits suitable for untrusted
 /// input from a network peer or public endpoint. Callers can adjust individual
-/// fields and pass the struct to [`crate::read_transaction_with_limits`].
+/// fields and pass the struct to [`crate::read_transaction_with_limits`] or
+/// [`crate::read_system_transaction_with_limits`].
 ///
 /// Note that the item, deployment-hashing, transcript-operation, and
-/// logged-byte limits apply only to Read (`read_transaction` and
-/// `read_transaction_with_limits`). Typed decoding under `typed` enforces only
-/// the maximum transaction size limit and thread containment; walking the
-/// returned upstream types is the caller's responsibility.
+/// logged-byte limits apply only to Read (`read_transaction`,
+/// `read_transaction_with_limits`, `read_system_transaction`, and
+/// `read_system_transaction_with_limits`). Typed decoding under `typed`
+/// enforces only the maximum transaction size limit and thread containment;
+/// walking the returned upstream types is the caller's responsibility.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// Maximum allowed length of the serialized transaction input, in bytes.
@@ -58,7 +61,7 @@ pub struct Limits {
     pub max_transaction_size: usize,
     /// Maximum total items across intents, contract actions, maintenance
     /// sub-updates, unshielded coins, shielded offers and their coins and
-    /// deltas, and Dust actions.
+    /// deltas, and Dust actions, or across lists inside a system transaction.
     pub max_items: usize,
     /// Maximum total bytes hashed and serialized across contract deployments
     /// in one transaction (for computing deployment addresses and serializing
