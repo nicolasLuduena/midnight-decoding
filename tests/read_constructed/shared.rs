@@ -1430,6 +1430,7 @@ fn many_deployments_that_share_one_large_state_are_refused_quickly() {
 #[test]
 fn caller_can_configure_max_hashed_bytes_limit() {
     let deploy = deployment(&large_state(2), 5);
+    let deploy_size = tagged_bytes(&deploy).len();
     let tx_bytes = standard_bytes(with_intent(|intent| {
         intent.actions = Array::from(vec![Action::Deploy(Sp::new(deploy.clone()))]);
     }));
@@ -1444,25 +1445,26 @@ fn caller_can_configure_max_hashed_bytes_limit() {
     );
     assert!(refused(&too_tight, "10000 bytes to hash"), "{too_tight:?}");
 
-    // Enough to hash the deployment once (~60 KB), but not enough to both
-    // hash it and serialize its initial state (~120 KB total).
-    let too_tight_for_state = read_transaction_with_limits(
+    // One byte under the deployment's serialized size is refused.
+    let one_byte_short = read_transaction_with_limits(
         &tx_bytes,
         Limits {
-            max_hashed_bytes: 80_000,
+            max_hashed_bytes: deploy_size - 1,
             ..Limits::default()
         },
     );
     assert!(
-        refused(&too_tight_for_state, "80000 bytes to hash"),
-        "{too_tight_for_state:?}"
+        refused(&one_byte_short, &format!("{} bytes to hash", deploy_size - 1)),
+        "{one_byte_short:?}"
     );
 
-    // A generous limit accepts the same deployment.
+    // A limit matching the deployment's serialized size (and not double it)
+    // accepts the deployment, proving initial_state is not charged a second
+    // time against max_hashed_bytes.
     let accepted = read_transaction_with_limits(
         &tx_bytes,
         Limits {
-            max_hashed_bytes: 200_000,
+            max_hashed_bytes: deploy_size,
             ..Limits::default()
         },
     )

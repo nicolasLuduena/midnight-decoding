@@ -12,13 +12,15 @@ pub const DEFAULT_MAX_TRANSACTION_SIZE: usize = 4 << 20;
 /// no valid block can hold a transaction near this count.
 pub const DEFAULT_MAX_ITEMS: usize = 10_000;
 
-/// Default maximum bytes written for contract deployments in a single
+/// Default maximum bytes hashed across contract deployments in a single
 /// transaction: 4 MiB.
 ///
-/// Covers both hashing each deployment's full tagged serialization to compute
-/// its contract address and serializing its initial state. Deployments that
-/// share state store it once in the transaction but each writes it in full, so
-/// this cap bounds total deployment work and output size.
+/// Covers hashing each deployment's full tagged serialization to compute its
+/// contract address. Serializing deployments' initial states is bounded
+/// separately by the same byte budget, so each deployment's state is not
+/// counted twice against this limit. Deployments that share state store it
+/// once in the transaction but each writes it in full, so this cap bounds
+/// total deployment work and output size.
 pub const DEFAULT_MAX_HASHED_BYTES: usize = DEFAULT_MAX_TRANSACTION_SIZE;
 
 /// Default maximum transcript operations walked across all contract calls in a
@@ -63,9 +65,12 @@ pub struct Limits {
     /// sub-updates, unshielded coins, shielded offers and their coins and
     /// deltas, and Dust actions, or across lists inside a system transaction.
     pub max_items: usize,
-    /// Maximum total bytes hashed and serialized across contract deployments
-    /// in one transaction (for computing deployment addresses and serializing
-    /// initial contract state).
+    /// Maximum total bytes hashed across contract deployments in one
+    /// transaction to compute deployment addresses.
+    ///
+    /// Serializing deployments' initial states is bounded separately by the
+    /// same byte budget so each deployment's state is not counted twice
+    /// against this limit.
     pub max_hashed_bytes: usize,
     /// Maximum total transcript operations walked across all contract calls to
     /// extract contract events. Exceeding this leaves events unread with a

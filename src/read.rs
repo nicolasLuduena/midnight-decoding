@@ -477,8 +477,8 @@ fn unshielded(
     Ok(())
 }
 
-/// Accumulates contract actions while enforcing entry-point name and
-/// deployment hashing byte limits.
+/// Accumulates contract actions while enforcing entry-point name, deployment
+/// hashing, and initial-state serialization byte limits.
 struct Actions {
     read: Vec<ContractAction>,
     /// Contract calls paired with their index in `read`.
@@ -488,6 +488,10 @@ struct Actions {
     max_name_bytes: usize,
     /// Remaining bytes that may be hashed to compute deployment addresses.
     hash_bytes_left: usize,
+    /// Remaining bytes that may be written when serializing deployment initial
+    /// states, tracked independently of `hash_bytes_left` so each deployment's
+    /// state is not charged twice against `max_hashed_bytes`.
+    state_bytes_left: usize,
     max_hashed_bytes: usize,
 }
 
@@ -499,6 +503,7 @@ impl Actions {
             name_bytes_left: limits.max_transaction_size,
             max_name_bytes: limits.max_transaction_size,
             hash_bytes_left: limits.max_hashed_bytes,
+            state_bytes_left: limits.max_hashed_bytes,
             max_hashed_bytes: limits.max_hashed_bytes,
         }
     }
@@ -619,34 +624,37 @@ impl Actions {
     /// ledger does (SHA-256 of the full tagged serialization of `deploy`),
     /// bounded by `hash_bytes_left`.
     fn address(&mut self, deploy: &ContractDeploy<DefaultDB>) -> Result<[u8; 32], String> {
-        let mut writer = BoundedWriter {
-            inner: PersistentHashWriter::new(),
-            left: &mut self.hash_bytes_left,
-        };
+        let mut writer = BoundedWriter::new(PersistentHashWriter::new(), &mut self.hash_bytes_left);
 
-        tagged_serialize(deploy, &mut writer).map_err(|_| {
-            format!(
-                "its deployments take more than {} bytes to hash and serialize",
-                self.max_hashed_bytes
-            )
+        tagged_serialize(deploy, &mut writer).map_err(|error| {
+            if writer.exceeded {
+                format!(
+                    "its deployments take more than {} bytes to hash",
+                    self.max_hashed_bytes
+                )
+            } else {
+                error.to_string()
+            }
         })?;
 
         Ok(writer.inner.finalize().0)
     }
 
     /// Serializes `deploy.initial_state` in the ledger's canonical tagged
-    /// format, sharing the deployment byte budget `hash_bytes_left`.
+    /// format, bounded by its own `state_bytes_left` budget so the deployment's
+    /// state is not counted twice against `max_hashed_bytes`.
     fn initial_state(&mut self, deploy: &ContractDeploy<DefaultDB>) -> Result<Vec<u8>, String> {
-        let mut writer = BoundedWriter {
-            inner: Vec::new(),
-            left: &mut self.hash_bytes_left,
-        };
+        let mut writer = BoundedWriter::new(Vec::new(), &mut self.state_bytes_left);
 
-        tagged_serialize(&deploy.initial_state, &mut writer).map_err(|_| {
-            format!(
-                "its deployments take more than {} bytes to hash and serialize",
-                self.max_hashed_bytes
-            )
+        tagged_serialize(&deploy.initial_state, &mut writer).map_err(|error| {
+            if writer.exceeded {
+                format!(
+                    "its deployments' initial states take more than {} bytes to serialize",
+                    self.max_hashed_bytes
+                )
+            } else {
+                error.to_string()
+            }
         })?;
 
         Ok(writer.inner)
@@ -806,21 +814,36 @@ fn logs(program: &Program) -> impl Iterator<Item = Option<(Key, Value)>> + '_ {
     })
 }
 
-/// Writes bytes to `inner` up to `left` bytes, failing with an I/O error if
-/// more bytes are written.
+/// Writes bytes to `inner` up to `left` bytes, failing with an I/O error and
+/// setting `exceeded` if more bytes are written.
 struct BoundedWriter<'a, W> {
     inner: W,
     left: &'a mut usize,
+    exceeded: bool,
+}
+
+impl<'a, W> BoundedWriter<'a, W> {
+    fn new(inner: W, left: &'a mut usize) -> Self {
+        Self {
+            inner,
+            left,
+            exceeded: false,
+        }
+    }
 }
 
 impl<W: io::Write> io::Write for BoundedWriter<'_, W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        *self.left = self
-            .left
-            .checked_sub(bytes.len())
-            .ok_or_else(|| io::Error::other("too many bytes written for deployments"))?;
-
-        self.inner.write(bytes)
+        match self.left.checked_sub(bytes.len()) {
+            Some(remaining) => {
+                *self.left = remaining;
+                self.inner.write(bytes)
+            }
+            None => {
+                self.exceeded = true;
+                Err(io::Error::other("byte budget exceeded"))
+            }
+        }
     }
 
     fn flush(&mut self) -> io::Result<()> {
