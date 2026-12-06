@@ -33,6 +33,21 @@ const LEDGER_VERSION: LedgerVersion = LedgerVersion::V9;
 /// Contract log decoder for Ledger 9.
 const LOGGED: Option<fn(&Pushed) -> Log> = Some(logged);
 
+/// Writes the exact byte stream Ledger 9 hashes to derive `intent.intent_hash(segment_id)`.
+fn write_intent_hash_data(
+    intent: &ledger::structure::ErasedIntent<DefaultDB>,
+    segment_id: u16,
+    writer: &mut impl std::io::Write,
+) -> std::io::Result<()> {
+    use midnight_base_crypto::envelope::Envelope;
+
+    let envelope = ledger::structure::IntentSigningEnvelope {
+        segment: segment_id,
+        intent: intent.into_envelope(),
+    };
+    midnight_serialize::tagged_serialize(&envelope, writer)
+}
+
 // Shared reader body compiled once per compatible ledger version.
 #[allow(clippy::duplicate_mod)]
 #[path = "read.rs"]

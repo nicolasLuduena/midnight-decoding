@@ -13,12 +13,13 @@ use midnight_base_crypto::fab::AlignedValue;
 use midnight_base_crypto::hash::HashOutput;
 use midnight_base_crypto::time::Timestamp;
 use midnight_decoding::{
-    ActionKind, Claim, ClaimKind, ContractAction, DEFAULT_MAX_ITEMS, DEFAULT_MAX_TRANSACTION_SIZE,
-    DustActions as ReadDustActions, DustRegistration as ReadDustRegistration,
-    DustSpend as ReadDustSpend, Error, Intent as ReadIntent, Limits,
-    MaintenanceUpdate as ReadMaintenanceUpdate, Part, ShieldedDelta, ShieldedInput, ShieldedOffer,
-    ShieldedOutput, ShieldedTransient, Transaction, TransactionIdentifier, TransactionKind,
-    UnshieldedInput, UnshieldedOutput, read_transaction, read_transaction_with_limits,
+    ActionKind, Claim, ClaimKind, ContractAction, DEFAULT_MAX_INTENT_HASH_BYTES, DEFAULT_MAX_ITEMS,
+    DEFAULT_MAX_TRANSACTION_SIZE, DustActions as ReadDustActions,
+    DustRegistration as ReadDustRegistration, DustSpend as ReadDustSpend, Error,
+    Intent as ReadIntent, Limits, MaintenanceUpdate as ReadMaintenanceUpdate, Part, ShieldedDelta,
+    ShieldedInput, ShieldedOffer, ShieldedOutput, ShieldedTransient, Transaction,
+    TransactionIdentifier, TransactionKind, UnshieldedInput, UnshieldedOutput, read_transaction,
+    read_transaction_with_limits,
 };
 use midnight_serialize::{Serializable, tagged_deserialize, tagged_serialize};
 
@@ -1425,6 +1426,149 @@ fn many_deployments_that_share_one_large_state_are_refused_quickly() {
 
     assert!(refused(&result, "to hash"), "{:?}", result.map(|_| ()));
     assert!(took < Duration::from_secs(10), "took {took:?}");
+}
+
+/// Builds a contract call whose guaranteed transcript pushes `cells` distinct
+/// 30,000-byte cells onto the stack.
+fn call_with_large_transcript(cells: u8) -> Action {
+    let program: Vec<_> = (1..=cells)
+        .map(|byte| push(cell(vec![byte; 30_000])))
+        .collect();
+    call_running(Some(program), None)
+}
+
+#[test]
+fn many_intents_that_share_one_large_transcript_are_refused_quickly() {
+    // 32 intents sharing one ~600 KB transcript (~19 MB total to hash across
+    // all intents), while the serialized transaction stays well under 1 MiB.
+    let call = call_with_large_transcript(20);
+    let bytes = standard_bytes(with_intents(SEGMENT, 100..132, |intent| {
+        intent.actions = Array::from(vec![call.clone()]);
+    }));
+    assert!(bytes.len() < 1 << 20, "{} bytes", bytes.len());
+
+    let (result, took) = timed_read(&bytes);
+
+    assert!(
+        refused(
+            &result,
+            &format!(
+                "intents take more than {} bytes to hash",
+                DEFAULT_MAX_INTENT_HASH_BYTES
+            )
+        ),
+        "{:?}",
+        result.map(|tx| tx.intents.len())
+    );
+    assert!(took < Duration::from_secs(5), "took {took:?}");
+}
+
+#[test]
+fn caller_can_configure_max_intent_hash_bytes_limit() {
+    // One intent at non-zero SEGMENT carrying a ~60 KB transcript and a
+    // guaranteed unshielded output. Reading hashes the erased intent twice:
+    // once for `intent_hash(SEGMENT)` (~60 KB) and once for `intent_hash(0)`
+    // (~60 KB), for ~120 KB total.
+    let call = call_with_large_transcript(2);
+    let standard = with_intent(|intent| {
+        intent.actions = Array::from(vec![call.clone()]);
+        intent.guaranteed_unshielded_offer = unshielded(Array::new(), vec![output(50, 1)].into());
+    });
+    let tx_bytes = standard_bytes(standard.clone());
+
+    // Too tight even for the first intent hash.
+    let too_tight = read_transaction_with_limits(
+        &tx_bytes,
+        Limits {
+            max_intent_hash_bytes: 10_000,
+            ..Limits::default()
+        },
+    );
+    assert!(
+        refused(&too_tight, "10000 bytes to hash"),
+        "{too_tight:?}"
+    );
+
+    // Enough for `intent_hash(SEGMENT)` (~60 KB) but not also for the
+    // guaranteed-output `intent_hash(0)` (~120 KB total).
+    let too_tight_for_second = read_transaction_with_limits(
+        &tx_bytes,
+        Limits {
+            max_intent_hash_bytes: 80_000,
+            ..Limits::default()
+        },
+    );
+    assert!(
+        refused(&too_tight_for_second, "80000 bytes to hash"),
+        "{too_tight_for_second:?}"
+    );
+
+    // A generous limit accepts both intent hashes and matches upstream.
+    let accepted = read_transaction_with_limits(
+        &tx_bytes,
+        Limits {
+            max_intent_hash_bytes: 200_000,
+            ..Limits::default()
+        },
+    )
+    .unwrap();
+    let erased = standard
+        .intents
+        .get(&SEGMENT)
+        .unwrap()
+        .erase_proofs()
+        .erase_signatures();
+    let read_intent = accepted
+        .intents
+        .iter()
+        .find(|i| i.segment == SEGMENT)
+        .unwrap();
+    assert_eq!(read_intent.hash, erased.intent_hash(SEGMENT).0.0);
+    assert_eq!(
+        accepted.unshielded_outputs[0].intent_hash,
+        erased.intent_hash(0).0.0
+    );
+}
+
+#[test]
+fn a_normal_transaction_with_several_intents_reads_within_intent_hash_limit() {
+    let mut standard = real();
+    let base = real_intent();
+    standard.intents = standard.intents.remove(&SEGMENT);
+
+    for (segment, amount) in [(10, 100), (20, 200), (30, 300), (40, 400), (50, 500)] {
+        let mut intent = base.clone();
+        intent.guaranteed_unshielded_offer =
+            unshielded(Array::new(), vec![output(amount, 1)].into());
+        intent.fallible_unshielded_offer =
+            unshielded(Array::new(), vec![output(amount + 1, 2)].into());
+        standard.intents = standard.intents.insert(segment, intent);
+    }
+
+    let tx = read(standard.clone()).unwrap();
+    assert_eq!(tx.intents.len(), 6);
+    assert_eq!(tx.unshielded_outputs.len(), 10);
+
+    for (segment, intent) in standard.intents() {
+        let erased = intent.erase_proofs().erase_signatures();
+        let read_intent = tx.intents.iter().find(|i| i.segment == segment).unwrap();
+        assert_eq!(read_intent.hash, erased.intent_hash(segment).0.0);
+
+        if segment != DUST_SEGMENT {
+            let guaranteed_out = tx
+                .unshielded_outputs
+                .iter()
+                .find(|o| o.segment == segment && o.part == Part::Guaranteed)
+                .unwrap();
+            let fallible_out = tx
+                .unshielded_outputs
+                .iter()
+                .find(|o| o.segment == segment && o.part == Part::Fallible)
+                .unwrap();
+            assert_eq!(guaranteed_out.intent_hash, erased.intent_hash(0).0.0);
+            assert_eq!(fallible_out.intent_hash, erased.intent_hash(segment).0.0);
+        }
+    }
 }
 
 #[test]

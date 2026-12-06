@@ -4,8 +4,9 @@
 //! `#[path = "read.rs"]` and provides its version's crate aliases
 //! (`coin_structure`, `ledger`, `onchain_runtime`, `storage`,
 //! `transient_crypto`, `zswap`), its `Signature` type, its `LEDGER_VERSION`,
-//! and its `LOGGED` callback (`Some(fn)` for versions with typed contract
-//! events, `None` for versions with untyped logs).
+//! its `LOGGED` callback (`Some(fn)` for versions with typed contract events,
+//! `None` for versions with untyped logs), and its `write_intent_hash_data`
+//! function for bounded intent hashing.
 
 #[cfg(test)]
 use std::borrow::Cow;
@@ -20,8 +21,8 @@ use midnight_serialize::{Serializable, tagged_deserialize, tagged_serialize};
 use super::coin_structure::coin::UserAddress;
 use super::ledger::structure::{
     ClaimKind as LedgerClaimKind, ClaimRewardsTransaction, ContractAction as LedgerAction,
-    ContractCall, ContractDeploy, MaintenanceUpdate as LedgerMaintenanceUpdate, ProofMarker,
-    SingleUpdate, StandardTransaction, Transaction as LedgerTransaction,
+    ContractCall, ContractDeploy, ErasedIntent, MaintenanceUpdate as LedgerMaintenanceUpdate,
+    ProofMarker, SingleUpdate, StandardTransaction, Transaction as LedgerTransaction,
     TransactionIdentifier as LedgerTransactionIdentifier, UnshieldedOffer,
 };
 use super::onchain_runtime::ops::Op;
@@ -35,7 +36,7 @@ use super::transient_crypto::commitment::{Pedersen, PureGeneratorPedersen};
 use super::transient_crypto::curve::Fr;
 use super::transient_crypto::proofs::Proof;
 use super::zswap::{CoinCiphertext, Offer as LedgerShieldedOffer};
-use super::{LEDGER_VERSION, LOGGED, Signature};
+use super::{LEDGER_VERSION, LOGGED, Signature, write_intent_hash_data};
 use crate::events::{Log, Logged};
 use crate::model::entry_point_name;
 use crate::{
@@ -246,6 +247,7 @@ fn standard_transaction(
     let mut ttl: Option<u64> = None;
     let mut read_intents = vec![];
     let mut actions = Actions::new(limits);
+    let mut intent_hash_bytes_left = limits.max_intent_hash_bytes;
     let mut unshielded_inputs = vec![];
     let mut unshielded_outputs = vec![];
     let mut dust_actions = DustActions::default();
@@ -266,7 +268,12 @@ fn standard_transaction(
         }
 
         let erased = intent.erase_proofs().erase_signatures();
-        let intent_hash = erased.intent_hash(segment).0.0;
+        let intent_hash = hash_intent(
+            &erased,
+            segment,
+            &mut intent_hash_bytes_left,
+            limits.max_intent_hash_bytes,
+        )?;
         read_intents.push(Intent {
             segment,
             hash: intent_hash,
@@ -281,7 +288,18 @@ fn standard_transaction(
         for (part, offer) in offers {
             if let Some(offer) = offer {
                 let output_intent_hash = match part {
-                    Part::Guaranteed if !offer.outputs.is_empty() => erased.intent_hash(0).0.0,
+                    Part::Guaranteed if !offer.outputs.is_empty() => {
+                        if segment == 0 {
+                            intent_hash
+                        } else {
+                            hash_intent(
+                                &erased,
+                                0,
+                                &mut intent_hash_bytes_left,
+                                limits.max_intent_hash_bytes,
+                            )?
+                        }
+                    }
                     Part::Guaranteed => [0u8; 32],
                     Part::Fallible => intent_hash,
                 };
@@ -368,6 +386,27 @@ fn standard_transaction(
         dust_actions,
         contract_events,
     })
+}
+
+/// Computes the ledger intent hash of `erased` at `segment` while charging the
+/// serialized bytes written against `bytes_left`.
+fn hash_intent(
+    erased: &ErasedIntent<DefaultDB>,
+    segment: u16,
+    bytes_left: &mut usize,
+    max_bytes: usize,
+) -> Result<[u8; 32], String> {
+    let mut writer = BoundedWriter::new(PersistentHashWriter::new(), bytes_left);
+
+    write_intent_hash_data(erased, segment, &mut writer).map_err(|error| {
+        if writer.exceeded {
+            format!("its intents take more than {max_bytes} bytes to hash")
+        } else {
+            error.to_string()
+        }
+    })?;
+
+    Ok(writer.inner.finalize().0)
 }
 
 /// Reads the shielded coins and declared value deltas of `offer` at `segment`

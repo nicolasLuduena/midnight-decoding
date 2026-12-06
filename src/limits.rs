@@ -23,6 +23,16 @@ pub const DEFAULT_MAX_ITEMS: usize = 10_000;
 /// total deployment work and output size.
 pub const DEFAULT_MAX_HASHED_BYTES: usize = DEFAULT_MAX_TRANSACTION_SIZE;
 
+/// Default maximum bytes hashed across intents in a single transaction: 4 MiB.
+///
+/// Covers hashing each erased intent to compute its ledger intent hash
+/// (`Intent::hash`), plus the guaranteed-segment hash (`segment = 0`) computed
+/// when an intent has created unshielded outputs in its guaranteed offer.
+/// Intents that share a large contract transcript or state store it once in
+/// the transaction but each intent hash serializes it in full, so this cap
+/// bounds total intent hashing work.
+pub const DEFAULT_MAX_INTENT_HASH_BYTES: usize = DEFAULT_MAX_TRANSACTION_SIZE;
+
 /// Default maximum transcript operations walked across all contract calls in a
 /// transaction to read contract events: 1 Mi (1,048,576).
 ///
@@ -48,10 +58,10 @@ pub const DEFAULT_MAX_LOGGED_BYTES: usize = DEFAULT_MAX_TRANSACTION_SIZE;
 /// fields and pass the struct to [`crate::read_transaction_with_limits`] or
 /// [`crate::read_system_transaction_with_limits`].
 ///
-/// Note that the item, deployment-hashing, transcript-operation, and
-/// logged-byte limits apply only to Read (`read_transaction`,
-/// `read_transaction_with_limits`, `read_system_transaction`, and
-/// `read_system_transaction_with_limits`). Typed decoding under `typed`
+/// Note that the item, deployment-hashing, intent-hashing,
+/// transcript-operation, and logged-byte limits apply only to Read
+/// (`read_transaction`, `read_transaction_with_limits`,
+/// `read_system_transaction`, and `read_system_transaction_with_limits`). Typed decoding under `typed`
 /// enforces only the maximum transaction size limit and thread containment;
 /// walking the returned upstream types is the caller's responsibility.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +82,10 @@ pub struct Limits {
     /// same byte budget so each deployment's state is not counted twice
     /// against this limit.
     pub max_hashed_bytes: usize,
+    /// Maximum total bytes hashed across all intents in one transaction to
+    /// compute intent hashes (including the guaranteed-segment hash for
+    /// created unshielded outputs).
+    pub max_intent_hash_bytes: usize,
     /// Maximum total transcript operations walked across all contract calls to
     /// extract contract events. Exceeding this leaves events unread with a
     /// reason while still returning the rest of the transaction.
@@ -88,6 +102,7 @@ impl Default for Limits {
             max_transaction_size: DEFAULT_MAX_TRANSACTION_SIZE,
             max_items: DEFAULT_MAX_ITEMS,
             max_hashed_bytes: DEFAULT_MAX_HASHED_BYTES,
+            max_intent_hash_bytes: DEFAULT_MAX_INTENT_HASH_BYTES,
             max_transcript_ops: DEFAULT_MAX_TRANSCRIPT_OPS,
             max_logged_bytes: DEFAULT_MAX_LOGGED_BYTES,
         }

@@ -48,6 +48,23 @@ const LEDGER_VERSION: LedgerVersion = LedgerVersion::V8;
 /// untyped values rather than typed contract events.
 const LOGGED: Option<fn(&Pushed) -> Log> = None;
 
+/// Writes the exact byte stream Ledger 8 hashes to derive `intent.intent_hash(segment_id)`.
+fn write_intent_hash_data(
+    intent: &ledger::structure::ErasedIntent<DefaultDB>,
+    segment_id: u16,
+    writer: &mut impl std::io::Write,
+) -> std::io::Result<()> {
+    use midnight_serialize::Serializable;
+
+    writer.write_all(b"midnight:hash-intent:")?;
+    Serializable::serialize(&segment_id, writer)?;
+    Serializable::serialize(&intent.guaranteed_unshielded_offer, writer)?;
+    Serializable::serialize(&intent.fallible_unshielded_offer, writer)?;
+    Serializable::serialize(&intent.actions, writer)?;
+    Serializable::serialize(&intent.ttl, writer)?;
+    Serializable::serialize(&intent.binding_commitment, writer)
+}
+
 /// Maximum written-out storage nodes allowed in a Ledger 8 transaction graph,
 /// counting each node once for every place it appears: 1 Mi.
 ///

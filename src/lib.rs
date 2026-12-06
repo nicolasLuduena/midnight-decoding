@@ -52,8 +52,8 @@ mod viewing_key;
 
 pub use events::{ContractEvent, ContractEvents, EventType};
 pub use limits::{
-    DEFAULT_MAX_HASHED_BYTES, DEFAULT_MAX_ITEMS, DEFAULT_MAX_LOGGED_BYTES,
-    DEFAULT_MAX_TRANSACTION_SIZE, DEFAULT_MAX_TRANSCRIPT_OPS, Limits,
+    DEFAULT_MAX_HASHED_BYTES, DEFAULT_MAX_INTENT_HASH_BYTES, DEFAULT_MAX_ITEMS,
+    DEFAULT_MAX_LOGGED_BYTES, DEFAULT_MAX_TRANSACTION_SIZE, DEFAULT_MAX_TRANSCRIPT_OPS, Limits,
 };
 pub use model::{
     ActionKind, Claim, ClaimKind, ContractAction, DustActions, DustRegistration, DustSpend, Intent,
