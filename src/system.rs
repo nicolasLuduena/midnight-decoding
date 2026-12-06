@@ -64,10 +64,10 @@ pub enum SystemTransactionKind {
         amount: u128,
     },
     /// Records cNight-to-Dust generation updates from the Cardano bridge.
-    ///
-    /// This crate names this kind without modelling its individual cNight Dust
-    /// events; use the `typed` module when full event detail is needed.
-    CNightGeneratesDustUpdate,
+    CNightGeneratesDustUpdate {
+        /// Individual cNight-to-Dust generation events in this update.
+        events: Vec<CNightGeneratesDustEvent>,
+    },
     /// Unlocks Night from the locked pool into the chain treasury (Ledger 9
     /// and later).
     UnlockToTreasury {
@@ -98,7 +98,7 @@ impl SystemTransactionKind {
             Self::PayFromTreasuryShielded { .. } => "PayFromTreasuryShielded",
             Self::PayFromTreasuryUnshielded { .. } => "PayFromTreasuryUnshielded",
             Self::DistributeReserve { .. } => "DistributeReserve",
-            Self::CNightGeneratesDustUpdate => "CNightGeneratesDustUpdate",
+            Self::CNightGeneratesDustUpdate { .. } => "CNightGeneratesDustUpdate",
             Self::UnlockToTreasury { .. } => "UnlockToTreasury",
             Self::UnlockToReserve { .. } => "UnlockToReserve",
             Self::Other { name } => name.as_str(),
@@ -128,4 +128,32 @@ pub struct ShieldedOutputInstruction {
     pub recipient: [u8; 32],
     /// Amount in the smallest unit of the token.
     pub amount: u128,
+}
+
+/// Whether a cNight-to-Dust generation event creates or destroys Dust
+/// generation capacity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CNightGeneratesDustActionType {
+    /// Begins generating Dust from newly locked or bridged cNight.
+    Create,
+    /// Stops generating Dust when the backing cNight is spent or unlocked.
+    Destroy,
+}
+
+/// A single cNight-to-Dust generation update event carried by
+/// [`SystemTransactionKind::CNightGeneratesDustUpdate`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CNightGeneratesDustEvent {
+    /// Amount of cNight backing this Dust generation event, in the smallest
+    /// unit of Night.
+    pub value: u128,
+    /// Dust public key receiving or losing Dust generation capacity, encoded
+    /// as a 32-byte little-endian primary field element (`Fr`).
+    pub owner: [u8; 32],
+    /// Event timestamp in seconds since the Unix epoch.
+    pub time: u64,
+    /// Whether this event creates or destroys Dust generation capacity.
+    pub action: CNightGeneratesDustActionType,
+    /// 32-byte initial nonce identifying this Dust generation entry.
+    pub nonce: [u8; 32],
 }

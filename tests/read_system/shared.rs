@@ -8,9 +8,10 @@
 use midnight_base_crypto::hash::HashOutput;
 use midnight_base_crypto::time::Timestamp;
 use midnight_decoding::{
-    ClaimKind, DEFAULT_MAX_ITEMS, Error, Limits, ShieldedOutputInstruction, SystemTransactionKind,
-    UnshieldedOutputInstruction, inspect, read_system_transaction,
-    read_system_transaction_with_limits, read_transaction,
+    CNightGeneratesDustActionType as ReadCNightActionType,
+    CNightGeneratesDustEvent as ReadCNightEvent, ClaimKind, DEFAULT_MAX_ITEMS, Error, Limits,
+    ShieldedOutputInstruction, SystemTransactionKind, UnshieldedOutputInstruction, inspect,
+    read_system_transaction, read_system_transaction_with_limits, read_transaction,
 };
 use midnight_serialize::{Serializable, tagged_deserialize, tagged_serialize};
 
@@ -243,7 +244,7 @@ fn distribute_reserve_exposes_amount_and_hash() {
 }
 
 #[test]
-fn cnight_generates_dust_update_comes_back_named_not_as_an_error() {
+fn cnight_generates_dust_update_exposes_all_event_fields_and_hash() {
     let upstream = UpstreamSystemTransaction::CNightGeneratesDustUpdate {
         events: vec![cnight_event(1), cnight_event(2)],
     };
@@ -254,8 +255,28 @@ fn cnight_generates_dust_update_comes_back_named_not_as_an_error() {
     assert_eq!(read.hash, expected_hash);
     assert_eq!(read.hash, inspect(&bytes).unwrap().hash);
     assert_eq!(read.ledger_version, LEDGER_VERSION);
-    assert_eq!(read.kind, SystemTransactionKind::CNightGeneratesDustUpdate);
     assert_eq!(read.kind.name(), "CNightGeneratesDustUpdate");
+    assert_eq!(
+        read.kind,
+        SystemTransactionKind::CNightGeneratesDustUpdate {
+            events: vec![
+                ReadCNightEvent {
+                    value: 1_001,
+                    owner: Fr::from(2u64).as_le_bytes().try_into().unwrap(),
+                    time: 1_700_000_001,
+                    action: ReadCNightActionType::Destroy,
+                    nonce: [1; 32],
+                },
+                ReadCNightEvent {
+                    value: 1_002,
+                    owner: Fr::from(3u64).as_le_bytes().try_into().unwrap(),
+                    time: 1_700_000_002,
+                    action: ReadCNightActionType::Create,
+                    nonce: [2; 32],
+                },
+            ],
+        }
+    );
 }
 
 #[test]

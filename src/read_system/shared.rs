@@ -9,7 +9,9 @@
 use midnight_serialize::tagged_deserialize;
 
 use super::ledger::structure::{
-    ClaimKind as LedgerClaimKind, OutputInstructionShielded, OutputInstructionUnshielded,
+    CNightGeneratesDustActionType as LedgerCNightActionType,
+    CNightGeneratesDustEvent as LedgerCNightEvent, ClaimKind as LedgerClaimKind,
+    OutputInstructionShielded, OutputInstructionUnshielded,
     SystemTransaction as LedgerSystemTransaction,
 };
 use super::{LEDGER_VERSION, map_version_specific};
@@ -17,7 +19,8 @@ use crate::read_system::{
     check_list_lengths_before_decode, check_list_limit, serialize_parameters, variant_name,
 };
 use crate::{
-    ClaimKind, Limits, ShieldedOutputInstruction, SystemTransaction, SystemTransactionKind,
+    CNightGeneratesDustActionType, CNightGeneratesDustEvent, ClaimKind, Limits,
+    ShieldedOutputInstruction, SystemTransaction, SystemTransactionKind,
     UnshieldedOutputInstruction,
 };
 
@@ -67,8 +70,10 @@ pub(crate) fn read(bytes: &[u8], limits: Limits) -> Result<SystemTransaction, St
             token_type: token_type.0.0,
             outputs: map_unshielded_outputs(outputs),
         },
-        LedgerSystemTransaction::CNightGeneratesDustUpdate { .. } => {
-            SystemTransactionKind::CNightGeneratesDustUpdate
+        LedgerSystemTransaction::CNightGeneratesDustUpdate { events } => {
+            SystemTransactionKind::CNightGeneratesDustUpdate {
+                events: map_cnight_events(events)?,
+            }
         }
         other => map_version_specific(other).unwrap_or_else(|| SystemTransactionKind::Other {
             name: variant_name(other),
@@ -124,6 +129,31 @@ fn map_shielded_outputs(outputs: &[OutputInstructionShielded]) -> Vec<ShieldedOu
         .map(|output| ShieldedOutputInstruction {
             recipient: output.target_key.0.0,
             amount: output.amount,
+        })
+        .collect()
+}
+
+fn map_cnight_events(events: &[LedgerCNightEvent]) -> Result<Vec<CNightGeneratesDustEvent>, String> {
+    events
+        .iter()
+        .map(|event| {
+            let owner: [u8; 32] = event
+                .owner
+                .0
+                .as_le_bytes()
+                .try_into()
+                .map_err(|_| "unexpected Fr byte length".to_string())?;
+            let action = match event.action {
+                LedgerCNightActionType::Create => CNightGeneratesDustActionType::Create,
+                LedgerCNightActionType::Destroy => CNightGeneratesDustActionType::Destroy,
+            };
+            Ok(CNightGeneratesDustEvent {
+                value: event.value,
+                owner,
+                time: event.time.to_secs(),
+                action,
+                nonce: event.nonce.0.0,
+            })
         })
         .collect()
 }

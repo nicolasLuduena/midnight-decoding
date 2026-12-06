@@ -63,8 +63,8 @@ pub use model::{
     UnshieldedOutput,
 };
 pub use system::{
-    ShieldedOutputInstruction, SystemTransaction, SystemTransactionKind,
-    UnshieldedOutputInstruction,
+    CNightGeneratesDustActionType, CNightGeneratesDustEvent, ShieldedOutputInstruction,
+    SystemTransaction, SystemTransactionKind, UnshieldedOutputInstruction,
 };
 #[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
 pub use viewing_key::{DecryptedCoin, ShieldedCoinKind, ViewingKey};
