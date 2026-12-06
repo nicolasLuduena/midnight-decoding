@@ -50,6 +50,16 @@ pub const DEFAULT_MAX_TRANSCRIPT_OPS: usize = 1 << 20;
 /// transaction is still returned.
 pub const DEFAULT_MAX_LOGGED_BYTES: usize = DEFAULT_MAX_TRANSACTION_SIZE;
 
+/// Default maximum written-out storage nodes allowed in a Ledger 8 transaction
+/// graph before decoding, counting each node once for every place it appears:
+/// 1 Mi (1,048,576).
+///
+/// The Ledger 8 storage crate validates lists by walking every occurrence of
+/// shared subtrees, so the reader counts total written-out nodes from the raw
+/// node graph before passing bytes to upstream. Ignored for Ledger 9
+/// transactions and for system transactions.
+pub const DEFAULT_MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
+
 /// Bounds enforced when reading a transaction or system transaction from
 /// untrusted bytes.
 ///
@@ -94,6 +104,13 @@ pub struct Limits {
     /// extract contract events. Exceeding this leaves events unread with a
     /// reason while still returning the rest of the transaction.
     pub max_logged_bytes: usize,
+    /// Maximum written-out storage nodes allowed in a Ledger 8 transaction
+    /// graph before decoding, counting each node once for every place it
+    /// appears.
+    ///
+    /// Applies when reading Ledger 8 transactions; ignored for Ledger 9
+    /// transactions and for system transactions.
+    pub max_written_out_nodes: u64,
 }
 
 impl Default for Limits {
@@ -105,6 +122,7 @@ impl Default for Limits {
             max_intent_hash_bytes: DEFAULT_MAX_INTENT_HASH_BYTES,
             max_transcript_ops: DEFAULT_MAX_TRANSCRIPT_OPS,
             max_logged_bytes: DEFAULT_MAX_LOGGED_BYTES,
+            max_written_out_nodes: DEFAULT_MAX_WRITTEN_OUT_NODES,
         }
     }
 }

@@ -11,7 +11,10 @@ use std::time::Duration;
 
 use midnight_base_crypto::schnorr::{SigningKey, VerifyingKey};
 use midnight_coin_structure_v8 as coin_structure;
-use midnight_decoding::{ContractEvents, LedgerVersion};
+use midnight_decoding::{
+    ContractEvents, DEFAULT_MAX_WRITTEN_OUT_NODES, LedgerVersion, Limits,
+    read_transaction_with_limits,
+};
 use midnight_ledger_v8 as ledger;
 use midnight_onchain_runtime_v8 as onchain_runtime;
 use midnight_serialize::{Deserializable, Serializable};
@@ -338,7 +341,7 @@ fn a_list_of_2_to_the_60_copies_of_one_coin_is_refused_quickly() {
 
 /// Maximum written-out storage nodes allowed before the Ledger 8 crates decode
 /// a transaction: 1 Mi.
-const MOST_WRITTEN_OUT: u64 = 1 << 20;
+const MOST_WRITTEN_OUT: u64 = DEFAULT_MAX_WRITTEN_OUT_NODES;
 
 /// Counts the total written-out storage nodes in `bytes`, counting each node
 /// once for every place it appears.
@@ -381,6 +384,38 @@ fn a_transaction_just_under_the_most_storage_nodes_is_decoded_and_one_just_over_
     // upstream Ledger 8 crates decode it.
     let result = read_bytes(&over);
     assert!(refused(&result, TOO_MANY_NODES), "{:?}", result.map(|_| ()));
+}
+
+#[test]
+fn caller_can_configure_max_written_out_nodes_limit() {
+    let bytes = real_bytes();
+    let nodes = written_out(&bytes);
+    assert!(nodes > 10);
+
+    // Lowering the written-out node limit below the transaction's count refuses
+    // it from the raw bytes and names the configured limit.
+    let too_tight = read_transaction_with_limits(
+        &bytes,
+        Limits {
+            max_written_out_nodes: nodes - 1,
+            ..Limits::default()
+        },
+    );
+    assert!(
+        refused(&too_tight, TOO_MANY_NODES) && refused(&too_tight, &(nodes - 1).to_string()),
+        "{too_tight:?}"
+    );
+
+    // Setting the limit to the exact written-out node count accepts it.
+    let exact = read_transaction_with_limits(
+        &bytes,
+        Limits {
+            max_written_out_nodes: nodes,
+            ..Limits::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(exact.ledger_version, LedgerVersion::V8);
 }
 
 #[test]

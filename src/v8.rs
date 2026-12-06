@@ -18,7 +18,7 @@
 //! distinct node, so a few hundred bytes can describe 2^60 shared copies that
 //! would take millennia to walk. Before passing bytes to the Ledger 8 crates,
 //! [`read`] counts the transaction's total written-out storage nodes from the
-//! node list alone and refuses any graph over [`MAX_WRITTEN_OUT_NODES`].
+//! node list alone and refuses any graph over [`Limits::max_written_out_nodes`].
 
 use midnight_coin_structure_v8 as coin_structure;
 use midnight_ledger_v8 as ledger;
@@ -65,15 +65,6 @@ fn write_intent_hash_data(
     Serializable::serialize(&intent.binding_commitment, writer)
 }
 
-/// Maximum written-out storage nodes allowed in a Ledger 8 transaction graph,
-/// counting each node once for every place it appears: 1 Mi.
-///
-/// In a transaction where no node with children appears twice, the written-out
-/// count is at most its nodes plus its child references, and each takes at
-/// least one byte in the serialized node list. Any such transaction up to the
-/// 1 MiB launch size limit stays within this bound.
-const MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
-
 // Shared reader body compiled once per compatible ledger version.
 #[allow(clippy::duplicate_mod)]
 #[path = "read.rs"]
@@ -91,27 +82,27 @@ pub(crate) fn system_transaction_tag() -> std::borrow::Cow<'static, str> {
 
 /// Deserializes a Ledger 8 transaction (including its tag) into the upstream
 /// type, first checking from the raw storage node graph that expanding shared
-/// subtrees stays within [`MAX_WRITTEN_OUT_NODES`].
+/// subtrees stays within [`crate::DEFAULT_MAX_WRITTEN_OUT_NODES`].
 pub(crate) fn decode(bytes: &[u8]) -> Result<Full, String> {
-    within_written_out_size(bytes)?;
+    within_written_out_size(bytes, crate::DEFAULT_MAX_WRITTEN_OUT_NODES)?;
     read::decode(bytes)
 }
 
 /// Reads a Ledger 8 transaction (including its tag) within `limits`, first
 /// checking from the raw storage node graph that expanding shared subtrees
-/// stays within [`MAX_WRITTEN_OUT_NODES`].
+/// stays within `limits.max_written_out_nodes`.
 pub(crate) fn read(bytes: &[u8], limits: Limits) -> Result<Transaction, String> {
-    within_written_out_size(bytes)?;
+    within_written_out_size(bytes, limits.max_written_out_nodes)?;
     read::read(bytes, limits)
 }
 
 /// Checks that the storage node graph after the serialization tag in `bytes`
-/// has at most [`MAX_WRITTEN_OUT_NODES`] nodes when written out in full.
+/// has at most `max_written_out_nodes` nodes when written out in full.
 ///
 /// Because `TopoSortedNodes` lists every node's children before the node
 /// itself and places the root last, a single pass computes each node's
 /// written-out size from its children's sizes.
-fn within_written_out_size(bytes: &[u8]) -> Result<(), String> {
+fn within_written_out_size(bytes: &[u8], max_written_out_nodes: u64) -> Result<(), String> {
     let (_, mut graph) =
         crate::tags::split_tag_and_body(bytes).ok_or("the bytes do not start with a tag")?;
 
@@ -134,9 +125,9 @@ fn within_written_out_size(bytes: &[u8]) -> Result<(), String> {
     }
 
     match written_out.last() {
-        Some(size) if *size > MAX_WRITTEN_OUT_NODES => Err(format!(
-            "its storage nodes come to over {MAX_WRITTEN_OUT_NODES} written out in full, which no \
-             transaction the ledger allows that repeats no subtree reaches"
+        Some(size) if *size > max_written_out_nodes => Err(format!(
+            "its storage nodes come to {size} written out in full, more than the \
+             {max_written_out_nodes} written-out node limit"
         )),
         _ => Ok(()),
     }
