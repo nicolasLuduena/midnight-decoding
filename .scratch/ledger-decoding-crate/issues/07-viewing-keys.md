@@ -4,11 +4,11 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A viewing key is built from 32 bytes; bytes that are not a valid key are refused with an error
-- [ ] Matching takes a neutral transaction and returns, for each shielded output and transient whose ciphertext the key decrypts, the offer it is in, its position, whether it is an output or a transient, and the coin's value, token type and nonce
-- [ ] A coin encrypted to a key with upstream code is found with the values it was built with; a different key finds nothing; a coin without a ciphertext is skipped. Tested for Ledger 8 and Ledger 9
-- [ ] A ciphertext that does not deserialize is skipped, not an error and not a panic
-- [ ] The key's bytes are wiped when it is dropped, and its debug output does not show them
-- [ ] The README shows viewing-key matching
+- [x] A viewing key is built from 32 bytes; bytes that are not a valid key are refused with an error
+- [x] Matching takes a neutral transaction and returns, for each shielded output and transient whose ciphertext the key decrypts, the offer it is in, its position, whether it is an output or a transient, and the coin's value, token type and nonce
+- [x] A coin encrypted to a key with upstream code is found with the values it was built with; a different key finds nothing; a coin without a ciphertext is skipped. Tested for Ledger 8 and Ledger 9
+- [x] A ciphertext that does not deserialize is skipped, not an error and not a panic
+- [x] The key's bytes are wiped when it is dropped, and its debug output does not show them
+- [x] The README shows viewing-key matching

@@ -40,6 +40,18 @@ pub(crate) fn run_contained<T: Send>(
     })
 }
 
+/// Runs `f` inline on the current thread while catching any unwinding panic and
+/// converting it into [`Error::LedgerFailed`].
+///
+/// Used for bounded, non-recursive upstream operations (such as deserializing
+/// and decrypting a flat `CoinCiphertext`) where spawning a dedicated 64 MiB
+/// stack thread per call is unnecessary.
+#[cfg(any(feature = "ledger-8", feature = "ledger-9", test))]
+pub(crate) fn catch_panic<T>(f: impl FnOnce() -> T) -> Result<T, Error> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .map_err(|panic| Error::LedgerFailed(panic_message(panic.as_ref())))
+}
+
 /// Extracts a human-readable message from a caught thread panic payload.
 fn panic_message(panic: &(dyn Any + Send)) -> String {
     match panic
@@ -115,5 +127,19 @@ mod tests {
 
         let sum = caller.join().unwrap().unwrap();
         assert!(sum > 0);
+    }
+
+    #[test]
+    fn catch_panic_turns_an_inline_panic_into_ledger_failed() {
+        let ok = catch_panic(|| 42u32).unwrap();
+        assert_eq!(ok, 42);
+
+        let err = catch_panic::<()>(|| panic!("inline upstream boom")).unwrap_err();
+        assert_eq!(
+            err,
+            Error::LedgerFailed("it panicked: inline upstream boom".into())
+        );
+        assert!(!err.is_retryable());
+        assert!(!err.to_string().to_lowercase().contains("oura"), "{err}");
     }
 }

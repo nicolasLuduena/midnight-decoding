@@ -1,0 +1,378 @@
+//! Shielded viewing key and transaction matching across ledger versions.
+//!
+//! A Midnight shielded viewing key is the 32-byte Zswap encryption secret key.
+//! [`ViewingKey::match_transaction`] takes a version-neutral [`Transaction`]
+//! returned by [`crate::read_transaction`], dispatches to the upstream crates
+//! of [`Transaction::ledger_version`], and returns every shielded output and
+//! transient whose ciphertext the key decrypts.
+
+use std::fmt;
+
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::{Error, LedgerVersion, Transaction, contained};
+
+/// Whether a decrypted shielded coin came from an offer's outputs or its
+/// transients.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ShieldedCoinKind {
+    /// A newly created shielded coin in [`crate::ShieldedOffer::outputs`].
+    Output,
+    /// A shielded coin created and spent in the same offer, in
+    /// [`crate::ShieldedOffer::transients`].
+    Transient,
+}
+
+/// A shielded coin in a [`Transaction`] decrypted by a [`ViewingKey`].
+///
+/// The coin's enclosing offer is located at
+/// `transaction.shielded_offers[coin.offer]`, and the corresponding shielded
+/// entry is at `offer.outputs[coin.position]` (for
+/// [`ShieldedCoinKind::Output`]) or `offer.transients[coin.position]` (for
+/// [`ShieldedCoinKind::Transient`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecryptedCoin {
+    /// Index into [`Transaction::shielded_offers`] of the offer containing
+    /// this coin.
+    pub offer: usize,
+    /// Zero-based index of this coin within the offer's
+    /// [`outputs`](crate::ShieldedOffer::outputs) (when [`kind`](Self::kind)
+    /// is [`ShieldedCoinKind::Output`]) or
+    /// [`transients`](crate::ShieldedOffer::transients) (when
+    /// [`kind`](Self::kind) is [`ShieldedCoinKind::Transient`]).
+    pub position: usize,
+    /// Whether this coin is a shielded output or a shielded transient.
+    pub kind: ShieldedCoinKind,
+    /// Coin value in the smallest unit of its shielded token.
+    pub value: u128,
+    /// 32-byte shielded token type (coin color) identifier.
+    pub token_type: [u8; 32],
+    /// 32-byte coin nonce used by the ledger to derive the coin's commitment
+    /// and nullifier.
+    pub nonce: [u8; 32],
+}
+
+/// A 32-byte Midnight shielded viewing key (the Zswap encryption secret key).
+///
+/// Built from raw 32-byte key material with [`ViewingKey::from_bytes`], which
+/// validates the bytes against the upstream encryption secret key
+/// representation so an invalid key is refused up front instead of silently
+/// matching no coins.
+///
+/// The key's bytes are wiped from memory when it is dropped, and its
+/// [`fmt::Debug`] output does not reveal them.
+#[derive(Clone)]
+pub struct ViewingKey {
+    bytes: [u8; 32],
+}
+
+impl ViewingKey {
+    /// Builds a viewing key from its 32-byte encryption secret key
+    /// representation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidViewingKey`] if `bytes` is not a valid upstream
+    /// encryption secret key (for example, a value not strictly smaller than
+    /// the embedded curve's scalar field modulus).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use midnight_decoding::ViewingKey;
+    ///
+    /// let mut key_bytes = [0u8; 32];
+    /// key_bytes[0] = 1;
+    /// let key = ViewingKey::from_bytes(key_bytes)?;
+    /// assert_eq!(format!("{key:?}"), "ViewingKey(<redacted>)");
+    /// # Ok::<(), midnight_decoding::Error>(())
+    /// ```
+    pub fn from_bytes(mut bytes: [u8; 32]) -> Result<Self, Error> {
+        #[cfg(feature = "ledger-8")]
+        {
+            use midnight_transient_crypto_v8::encryption::SecretKey;
+            let valid = Option::<SecretKey>::from(SecretKey::from_repr(&bytes));
+            let Some(mut key) = valid else {
+                bytes.zeroize();
+                return Err(Error::InvalidViewingKey);
+            };
+            key.zeroize();
+        }
+
+        #[cfg(feature = "ledger-9")]
+        {
+            use midnight_transient_crypto::encryption::SecretKey;
+            let valid = Option::<SecretKey>::from(SecretKey::from_repr(&bytes));
+            let Some(mut key) = valid else {
+                bytes.zeroize();
+                return Err(Error::InvalidViewingKey);
+            };
+            key.zeroize();
+        }
+
+        Ok(Self { bytes })
+    }
+
+    /// Finds every shielded output and transient in `transaction` whose
+    /// ciphertext this viewing key can decrypt.
+    ///
+    /// Dispatches to the upstream crates of [`Transaction::ledger_version`].
+    /// Coins without a ciphertext (`None`) and ciphertexts that fail to
+    /// deserialize are skipped rather than treated as errors. Matched coins
+    /// are returned in offer order (`transaction.shielded_offers`), with each
+    /// offer's outputs in index order followed by its transients in index
+    /// order.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::VersionNotCompiledIn`] if `transaction.ledger_version` was
+    ///   not enabled when this crate was compiled.
+    /// - [`Error::LedgerFailed`] if an upstream ledger crate panics while
+    ///   deserializing or decrypting a ciphertext.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use midnight_decoding::{ViewingKey, read_transaction};
+    ///
+    /// # fn main() -> Result<(), midnight_decoding::Error> {
+    /// let tx_bytes: &[u8] = &[];
+    /// let key_bytes = [1u8; 32];
+    ///
+    /// let key = ViewingKey::from_bytes(key_bytes)?;
+    /// let tx = read_transaction(tx_bytes)?;
+    /// for coin in key.match_transaction(&tx)? {
+    ///     println!(
+    ///         "offer {} {:?}[{}]: value={} token={:02x?}",
+    ///         coin.offer, coin.kind, coin.position, coin.value, coin.token_type,
+    ///     );
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn match_transaction(
+        &self,
+        transaction: &Transaction,
+    ) -> Result<Vec<DecryptedCoin>, Error> {
+        match transaction.ledger_version {
+            LedgerVersion::V8 => {
+                #[cfg(feature = "ledger-8")]
+                {
+                    match_v8(&self.bytes, transaction)
+                }
+                #[cfg(not(feature = "ledger-8"))]
+                {
+                    Err(Error::VersionNotCompiledIn(LedgerVersion::V8))
+                }
+            }
+            LedgerVersion::V9 => {
+                #[cfg(feature = "ledger-9")]
+                {
+                    match_v9(&self.bytes, transaction)
+                }
+                #[cfg(not(feature = "ledger-9"))]
+                {
+                    Err(Error::VersionNotCompiledIn(LedgerVersion::V9))
+                }
+            }
+        }
+    }
+}
+
+impl TryFrom<[u8; 32]> for ViewingKey {
+    type Error = Error;
+
+    fn try_from(bytes: [u8; 32]) -> Result<Self, Self::Error> {
+        Self::from_bytes(bytes)
+    }
+}
+
+impl Drop for ViewingKey {
+    fn drop(&mut self) {
+        self.bytes.zeroize();
+    }
+}
+
+impl fmt::Debug for ViewingKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ViewingKey(<redacted>)")
+    }
+}
+
+/// Decrypted coin fields recovered from a single ciphertext.
+struct CoinFields {
+    value: u128,
+    token_type: [u8; 32],
+    nonce: [u8; 32],
+}
+
+/// Walks every shielded offer in `transaction`, invoking `try_decrypt` on each
+/// output and transient ciphertext and collecting decrypted coins in offer
+/// order (outputs before transients within each offer).
+fn match_offers(
+    transaction: &Transaction,
+    mut try_decrypt: impl FnMut(&[u8]) -> Result<Option<CoinFields>, Error>,
+) -> Result<Vec<DecryptedCoin>, Error> {
+    let mut matched = Vec::new();
+
+    for (offer_idx, offer) in transaction.shielded_offers.iter().enumerate() {
+        for (position, output) in offer.outputs.iter().enumerate() {
+            let Some(bytes) = output.ciphertext.as_deref() else {
+                continue;
+            };
+            if let Some(coin) = try_decrypt(bytes)? {
+                matched.push(DecryptedCoin {
+                    offer: offer_idx,
+                    position,
+                    kind: ShieldedCoinKind::Output,
+                    value: coin.value,
+                    token_type: coin.token_type,
+                    nonce: coin.nonce,
+                });
+            }
+        }
+
+        for (position, transient) in offer.transients.iter().enumerate() {
+            let Some(bytes) = transient.ciphertext.as_deref() else {
+                continue;
+            };
+            if let Some(coin) = try_decrypt(bytes)? {
+                matched.push(DecryptedCoin {
+                    offer: offer_idx,
+                    position,
+                    kind: ShieldedCoinKind::Transient,
+                    value: coin.value,
+                    token_type: coin.token_type,
+                    nonce: coin.nonce,
+                });
+            }
+        }
+    }
+
+    Ok(matched)
+}
+
+#[cfg(feature = "ledger-8")]
+fn match_v8(key_bytes: &[u8; 32], transaction: &Transaction) -> Result<Vec<DecryptedCoin>, Error> {
+    use midnight_coin_structure_v8::coin::Info as CoinInfo;
+    use midnight_serialize::tagged_deserialize;
+    use midnight_transient_crypto_v8::encryption::SecretKey;
+    use midnight_zswap_v8::CoinCiphertext;
+
+    let secret_key = Zeroizing::new(
+        Option::<SecretKey>::from(SecretKey::from_repr(key_bytes))
+            .ok_or(Error::InvalidViewingKey)?,
+    );
+
+    match_offers(transaction, |mut bytes| {
+        contained::catch_panic(|| {
+            let Ok(ciphertext) = tagged_deserialize::<CoinCiphertext>(&mut bytes) else {
+                return None;
+            };
+            let info: CoinInfo = secret_key.decrypt(&ciphertext.into())?;
+            Some(CoinFields {
+                value: info.value,
+                token_type: info.type_.0.0,
+                nonce: info.nonce.0.0,
+            })
+        })
+    })
+}
+
+#[cfg(feature = "ledger-9")]
+fn match_v9(key_bytes: &[u8; 32], transaction: &Transaction) -> Result<Vec<DecryptedCoin>, Error> {
+    use midnight_coin_structure::coin::Info as CoinInfo;
+    use midnight_serialize::tagged_deserialize;
+    use midnight_transient_crypto::encryption::SecretKey;
+    use midnight_zswap::CoinCiphertext;
+
+    let secret_key = Zeroizing::new(
+        Option::<SecretKey>::from(SecretKey::from_repr(key_bytes))
+            .ok_or(Error::InvalidViewingKey)?,
+    );
+
+    match_offers(transaction, |mut bytes| {
+        contained::catch_panic(|| {
+            let Ok(ciphertext) = tagged_deserialize::<CoinCiphertext>(&mut bytes) else {
+                return None;
+            };
+            let info: CoinInfo = secret_key.decrypt(&ciphertext.into())?;
+            Some(CoinFields {
+                value: info.value,
+                token_type: info.type_.0.0,
+                nonce: info.nonce.0.0,
+            })
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::mem::ManuallyDrop;
+    use std::ptr;
+
+    use super::*;
+
+    #[test]
+    fn viewing_key_bytes_are_wiped_on_drop() {
+        let mut raw = [0x42u8; 32];
+        raw[31] = 0x01;
+        let mut key = ManuallyDrop::new(ViewingKey::from_bytes(raw).unwrap());
+        assert_eq!(key.bytes, raw);
+
+        let key_ptr: *mut ViewingKey = &mut *key;
+        // SAFETY: `key` is wrapped in `ManuallyDrop` and is never accessed
+        // again. `drop_in_place` runs `ViewingKey::drop` without deallocating
+        // the stack slot, and `[u8; 32]` has no invalid bit patterns.
+        let after = unsafe {
+            ptr::drop_in_place(key_ptr);
+            ptr::read_volatile(ptr::addr_of!((*key_ptr).bytes))
+        };
+
+        assert_eq!(after, [0u8; 32]);
+    }
+
+    #[test]
+    fn viewing_key_debug_output_redacts_key_bytes() {
+        let mut raw = [0x5au8; 32];
+        raw[0] = 0x7b;
+        raw[31] = 0x03;
+        let key = ViewingKey::from_bytes(raw).unwrap();
+
+        let compact = format!("{key:?}");
+        let alternate = format!("{key:#?}");
+
+        assert_eq!(compact, "ViewingKey(<redacted>)");
+        assert_eq!(alternate, "ViewingKey(<redacted>)");
+        assert!(!compact.contains("90"));
+        assert!(!compact.contains("5a"));
+        assert!(!compact.contains("123"));
+        assert!(!compact.contains("7b"));
+    }
+
+    #[test]
+    fn invalid_viewing_key_bytes_are_refused() {
+        // All-0xff exceeds the Jubjub scalar field modulus r.
+        let err = ViewingKey::from_bytes([0xff; 32]).unwrap_err();
+        assert_eq!(err, Error::InvalidViewingKey);
+        assert!(!err.is_retryable());
+        assert!(!err.to_string().to_lowercase().contains("oura"), "{err}");
+
+        // Exact Jubjub scalar field modulus r (little-endian):
+        // 0x0e7db4ea6533afa906673b0101343b00a6682093ccc81082d0970e5ed6f72cb7
+        let modulus: [u8; 32] = [
+            0xb7, 0x2c, 0xf7, 0xd6, 0x5e, 0x0e, 0x97, 0xd0, 0x82, 0x10, 0xc8, 0xcc, 0x93, 0x20,
+            0x68, 0xa6, 0x00, 0x3b, 0x34, 0x01, 0x01, 0x3b, 0x67, 0x06, 0xa9, 0xaf, 0x33, 0x65,
+            0xea, 0xb4, 0x7d, 0x0e,
+        ];
+        assert_eq!(
+            ViewingKey::from_bytes(modulus).unwrap_err(),
+            Error::InvalidViewingKey
+        );
+
+        // r - 1 is the largest valid canonical scalar.
+        let mut max_valid = modulus;
+        max_valid[0] -= 1;
+        assert!(ViewingKey::from_bytes(max_valid).is_ok());
+    }
+}

@@ -119,6 +119,31 @@ match &tx.kind {
 }
 ```
 
+### Viewing keys
+
+On top of Read, `ViewingKey` (available when at least one ledger feature is enabled) finds the shielded outputs and transients of a read `Transaction` that a 32-byte Zswap encryption secret key can decrypt. `ViewingKey::from_bytes` validates the key against the upstream representation so an invalid key is refused with `Error::InvalidViewingKey`. The key's bytes are wiped when it is dropped and redacted in `Debug` output.
+
+`ViewingKey::match_transaction` dispatches to the upstream crates of `tx.ledger_version` and returns a `DecryptedCoin` for each decrypted shielded output or transient, reporting its `offer` index, `position`, `kind` (`ShieldedCoinKind::Output` or `ShieldedCoinKind::Transient`), `value`, `token_type`, and `nonce`. Coins without a ciphertext and ciphertexts that do not deserialize are skipped.
+
+```rust
+use midnight_decoding::{ShieldedCoinKind, ViewingKey, read_transaction};
+
+let key = ViewingKey::from_bytes(key_bytes)?;
+let tx = read_transaction(bytes)?;
+
+for coin in key.match_transaction(&tx)? {
+    let offer = &tx.shielded_offers[coin.offer];
+    let label = match coin.kind {
+        ShieldedCoinKind::Output => "output",
+        ShieldedCoinKind::Transient => "transient",
+    };
+    println!(
+        "segment {} ({:?}) {label}[{}]: value={} token={:02x?} nonce={:02x?}",
+        offer.segment, offer.part, coin.position, coin.value, coin.token_type, coin.nonce,
+    );
+}
+```
+
 ## Typed
 
 When a tool needs capabilities the neutral model leaves out (such as applying transactions to ledger state or inspecting proofs), `midnight_decoding::typed` decodes bytes into each ledger version's own upstream types and re-exports the pinned upstream crates so callers do not pin any upstream crate themselves.
@@ -201,8 +226,8 @@ When a new Midnight ledger version (such as Ledger 10) is released, follow these
 1. **Pin upstream crates in `Cargo.toml`**: add exact (`=x.y.z`) optional dependencies for every upstream crate that defines a serialized type in the new version, using renamed dependencies (such as `-v10`) wherever a crate coexists with an earlier version. Add a `ledger-<N>` Cargo feature enabling those dependencies (plus any shared crates), and add `ledger-<N>` to `default`.
 2. **Add the version enum variant**: add `LedgerVersion::V<N>` in `src/lib.rs` and update `LedgerVersion::as_u32`.
 3. **Register serialization tags**: add the exact transaction and system transaction tag rows to `KNOWN_TAGS` in `src/tags.rs`, and add a feature-gated test verifying those rows against the new upstream types' `Tagged::tag()` output.
-4. **Add the per-version reader and typed modules**: create `src/v<N>.rs` behind `#[cfg(feature = "ledger-<N>")]`. If the upstream types share the same names and shape as existing versions, include `src/read.rs` via `#[path = "read.rs"]` and provide the version's crate aliases, `Signature` type, `LEDGER_VERSION`, `LOGGED` callback, and any version-specific pre-decode guard. If the upstream type shapes differ, implement a dedicated reader in `src/v<N>.rs`. Add the version's system transaction reader in `src/read_system.rs`, wire dispatch for `LedgerVersion::V<N>` in `read_transaction_with_limits` and `read_system_transaction_with_limits` in `src/lib.rs`, add `typed::v<N>` (transaction and system transaction type aliases, decode functions, and upstream crate re-exports) in `src/typed.rs`, and update any feature gates in `src/events.rs`, `src/model.rs`, `src/read_system.rs`, `src/typed.rs`, and `src/lib.rs`.
-5. **Add real fixtures and tests**: store a real serialized transaction fixture under `tests/fixtures/` (documented in `tests/fixtures/README.md`). Add `inspect` and `read_transaction` tests in `tests/inspect.rs` and `tests/read.rs` (including a `#[cfg(not(feature = "ledger-<N>"))]` test for `Error::VersionNotCompiledIn`, hostile-input tests, and cross-version dispatch tests). Add `tests/read_constructed/v<N>.rs` including `tests/read_constructed/shared.rs` and wire it in `tests/read_constructed.rs`.
+4. **Add the per-version reader, viewing-key, and typed modules**: create `src/v<N>.rs` behind `#[cfg(feature = "ledger-<N>")]`. If the upstream types share the same names and shape as existing versions, include `src/read.rs` via `#[path = "read.rs"]` and provide the version's crate aliases, `Signature` type, `LEDGER_VERSION`, `LOGGED` callback, and any version-specific pre-decode guard. If the upstream type shapes differ, implement a dedicated reader in `src/v<N>.rs`. Add the version's system transaction reader in `src/read_system.rs`, wire dispatch for `LedgerVersion::V<N>` in `read_transaction_with_limits` and `read_system_transaction_with_limits` in `src/lib.rs`, add viewing-key validation and matching for `LedgerVersion::V<N>` in `src/viewing_key.rs`, add `typed::v<N>` (transaction and system transaction type aliases, decode functions, and upstream crate re-exports) in `src/typed.rs`, and update any feature gates in `src/events.rs`, `src/model.rs`, `src/read_system.rs`, `src/viewing_key.rs`, `src/typed.rs`, and `src/lib.rs`.
+5. **Add real fixtures and tests**: store a real serialized transaction fixture under `tests/fixtures/` (documented in `tests/fixtures/README.md`). Add `inspect` and `read_transaction` tests in `tests/inspect.rs` and `tests/read.rs` (including a `#[cfg(not(feature = "ledger-<N>"))]` test for `Error::VersionNotCompiledIn`, hostile-input tests, and cross-version dispatch tests). Add `tests/read_constructed/v<N>.rs` including `tests/read_constructed/shared.rs` and wire it in `tests/read_constructed.rs`, and add `tests/viewing_key/v<N>.rs` wired in `tests/viewing_key.rs`.
 6. **Update CI and lockfile**: add the new feature to `.github/workflows/ci.yml` so CI runs `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` for every feature combination (including `--no-default-features`, each version alone, and all versions together). Commit the updated `Cargo.lock`.
 7. **Update documentation**: add the new version, tags, and exact upstream crate pins to the support tables in `README.md`.
 

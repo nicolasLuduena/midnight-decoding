@@ -20,6 +20,10 @@
 //!   crates. Typed decode enforces the byte size limit and the same thread
 //!   containment as Read; the item limits in [`Limits`] apply only to Read,
 //!   and walking upstream types is the caller's responsibility.
+//! - Viewing-key matching (`ViewingKey`, available when at least one ledger
+//!   feature is enabled) finds the shielded outputs and transients of a read
+//!   [`Transaction`] that a 32-byte viewing key can decrypt, recovering each
+//!   coin's value, token type, and nonce across supported ledger versions.
 
 #![warn(missing_docs)]
 
@@ -43,6 +47,8 @@ mod tags;
 mod v8;
 #[cfg(feature = "ledger-9")]
 mod v9;
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+mod viewing_key;
 
 pub use events::{ContractEvent, ContractEvents, EventType};
 pub use limits::{
@@ -59,6 +65,8 @@ pub use system::{
     ShieldedOutputInstruction, SystemTransaction, SystemTransactionKind,
     UnshieldedOutputInstruction,
 };
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+pub use viewing_key::{DecryptedCoin, ShieldedCoinKind, ViewingKey};
 
 /// A Midnight ledger version known to this crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -187,6 +195,11 @@ pub enum Error {
     /// succeed.
     #[error("the transaction could not be read right now: {0}")]
     Unavailable(String),
+
+    /// The 32 bytes supplied to construct a viewing key are not a valid
+    /// encryption secret key.
+    #[error("the viewing key bytes are not a valid encryption secret key")]
+    InvalidViewingKey,
 }
 
 impl Error {
