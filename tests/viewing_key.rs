@@ -8,10 +8,9 @@ use midnight_decoding::{Error, ViewingKey};
 #[cfg(not(all(feature = "ledger-8", feature = "ledger-9")))]
 use midnight_decoding::{ContractEvents, DustActions, LedgerVersion, Transaction, TransactionKind};
 
-fn assert_no_tool_name(err: &Error) {
-    let msg = err.to_string().to_lowercase();
-    assert!(!msg.contains("oura"), "error message named Oura: {err}");
-}
+mod common;
+
+use common::assert_no_tool_name;
 
 #[test]
 fn invalid_viewing_key_bytes_are_refused_with_an_error() {

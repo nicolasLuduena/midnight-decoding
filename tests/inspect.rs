@@ -1,6 +1,9 @@
 //! Integration tests for inspecting Midnight serialized bytes through the
 //! public `midnight_decoding::inspect` entry point.
 
+mod common;
+
+use common::assert_no_tool_name;
 use midnight_decoding::{Error, Inspection, LedgerVersion, PayloadKind, inspect};
 
 fn unhex(text: &str) -> Vec<u8> {
@@ -132,7 +135,7 @@ fn bytes_without_a_valid_midnight_tag_return_not_tagged() {
     for bytes in invalid {
         let err = inspect(bytes).unwrap_err();
         assert_eq!(err, Error::NotTagged, "{bytes:?}");
-        assert!(!err.to_string().to_lowercase().contains("oura"), "{err}");
+        assert_no_tool_name(&err);
     }
 }
 

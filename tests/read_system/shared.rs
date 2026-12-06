@@ -33,10 +33,7 @@ pub(super) fn serialize(tx: &UpstreamSystemTransaction) -> Vec<u8> {
     bytes
 }
 
-pub(super) fn assert_no_tool_name(err: &Error) {
-    let msg = err.to_string().to_lowercase();
-    assert!(!msg.contains("oura"), "error message named Oura: {err}");
-}
+use crate::common::assert_no_tool_name;
 
 fn unshielded_output(seed: u8, amount: u128) -> OutputInstructionUnshielded {
     OutputInstructionUnshielded {

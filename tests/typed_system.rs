@@ -13,10 +13,9 @@ const V9_SYS_TAG: &str = "system-transaction[v9]";
 #[cfg(feature = "ledger-9")]
 const V8_SYS_TAG: &str = "system-transaction[v6]";
 
-fn assert_no_tool_name(err: &Error) {
-    let msg = err.to_string().to_lowercase();
-    assert!(!msg.contains("oura"), "error message named Oura: {err}");
-}
+mod common;
+
+use common::assert_no_tool_name;
 
 #[cfg(feature = "ledger-8")]
 mod ledger_8 {

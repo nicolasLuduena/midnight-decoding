@@ -60,10 +60,9 @@ fn preprod_ledger_9_transaction() -> Vec<u8> {
     unhex(include_str!("fixtures/preprod_transaction_ledger_9.hex"))
 }
 
-fn assert_no_tool_name(err: &Error) {
-    let msg = err.to_string().to_lowercase();
-    assert!(!msg.contains("oura"), "error message named Oura: {err}");
-}
+mod common;
+
+use common::assert_no_tool_name;
 
 #[test]
 fn shared_upstream_crates_are_re_exported_once_under_typed() {

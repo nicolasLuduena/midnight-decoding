@@ -15,10 +15,9 @@ const V9_TX_TAG: &str = "transaction[v12](signature[v2],proof,pedersen-schnorr[v
 const V8_SYS_TAG: &str = "system-transaction[v6]";
 const V9_SYS_TAG: &str = "system-transaction[v9]";
 
-fn assert_no_tool_name(err: &Error) {
-    let msg = err.to_string().to_lowercase();
-    assert!(!msg.contains("oura"), "error message named Oura: {err}");
-}
+mod common;
+
+use common::assert_no_tool_name;
 
 #[test]
 fn bytes_without_a_serialization_tag_are_not_a_system_transaction() {
