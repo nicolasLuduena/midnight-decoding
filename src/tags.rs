@@ -1,0 +1,59 @@
+//! Serialization tag parsing and lookup table.
+
+use crate::{LedgerVersion, PayloadKind};
+
+/// Maximum number of bytes after `midnight:` within which the closing `:`
+/// must appear.
+const MAX_TAG_BYTES: usize = 512;
+
+/// One row of the serialization tag table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TagEntry {
+    pub tag: &'static str,
+    pub kind: PayloadKind,
+}
+
+/// Every serialization tag this crate knows.
+///
+/// Dispatch is by exact, full tag. A tag that differs anywhere from an entry
+/// in this table is reported as [`PayloadKind::Unknown`].
+pub(crate) const KNOWN_TAGS: &[TagEntry] = &[
+    TagEntry {
+        tag: "transaction[v9](signature[v1],proof,pedersen-schnorr[v1])",
+        kind: PayloadKind::Transaction(LedgerVersion::V8),
+    },
+    TagEntry {
+        tag: "system-transaction[v6]",
+        kind: PayloadKind::SystemTransaction(LedgerVersion::V8),
+    },
+    TagEntry {
+        tag: "transaction[v12](signature[v2],proof,pedersen-schnorr[v1])",
+        kind: PayloadKind::Transaction(LedgerVersion::V9),
+    },
+    TagEntry {
+        tag: "system-transaction[v9]",
+        kind: PayloadKind::SystemTransaction(LedgerVersion::V9),
+    },
+];
+
+/// Splits the serialization tag at the front of `bytes`, returning the tag
+/// without the leading `midnight:` and trailing `:`.
+pub(crate) fn split_tag(bytes: &[u8]) -> Option<&str> {
+    let rest = bytes.strip_prefix(b"midnight:")?;
+    let end = rest
+        .iter()
+        .take(MAX_TAG_BYTES)
+        .position(|byte| *byte == b':')?;
+    if end == 0 {
+        return None;
+    }
+    std::str::from_utf8(&rest[..end]).ok()
+}
+
+/// Looks up `tag` in [`KNOWN_TAGS`] by exact match.
+pub(crate) fn lookup(tag: &str) -> PayloadKind {
+    KNOWN_TAGS
+        .iter()
+        .find(|entry| entry.tag == tag)
+        .map_or(PayloadKind::Unknown, |entry| entry.kind)
+}

@@ -1,0 +1,16 @@
+[package]
+name = "midnight-decoding"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+description = "Inspect and decode Midnight transactions across ledger versions"
+readme = "README.md"
+repository = "https://github.com/nicolasLuduena/midnight-decoding"
+
+[dependencies]
+sha2 = "0.11"
+thiserror = "2"
+
+[dev-dependencies]
+hex = "0.4"
