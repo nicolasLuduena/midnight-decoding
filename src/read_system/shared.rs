@@ -133,7 +133,9 @@ fn map_shielded_outputs(outputs: &[OutputInstructionShielded]) -> Vec<ShieldedOu
         .collect()
 }
 
-fn map_cnight_events(events: &[LedgerCNightEvent]) -> Result<Vec<CNightGeneratesDustEvent>, String> {
+fn map_cnight_events(
+    events: &[LedgerCNightEvent],
+) -> Result<Vec<CNightGeneratesDustEvent>, String> {
     events
         .iter()
         .map(|event| {

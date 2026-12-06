@@ -11,9 +11,7 @@ use midnight_decoding::{
     DEFAULT_MAX_ITEMS, DEFAULT_MAX_TRANSACTION_SIZE, Error, inspect, read_system_transaction,
 };
 
-use super::typed_version::{
-    self, SystemTransaction, midnight_coin_structure, midnight_ledger,
-};
+use super::typed_version::{self, SystemTransaction, midnight_coin_structure, midnight_ledger};
 use super::{OTHER_SYS_TAG, OTHER_VERSION_NAME, OWN_TX_BYTES, VERSION_NAME, sample_system_tx};
 use crate::common::assert_no_tool_name;
 

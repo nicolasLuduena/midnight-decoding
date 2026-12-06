@@ -1484,10 +1484,7 @@ fn caller_can_configure_max_intent_hash_bytes_limit() {
             ..Limits::default()
         },
     );
-    assert!(
-        refused(&too_tight, "10000 bytes to hash"),
-        "{too_tight:?}"
-    );
+    assert!(refused(&too_tight, "10000 bytes to hash"), "{too_tight:?}");
 
     // Enough for `intent_hash(SEGMENT)` (~60 KB) but not also for the
     // guaranteed-output `intent_hash(0)` (~120 KB total).
@@ -1598,7 +1595,10 @@ fn caller_can_configure_max_hashed_bytes_limit() {
         },
     );
     assert!(
-        refused(&one_byte_short, &format!("{} bytes to hash", deploy_size - 1)),
+        refused(
+            &one_byte_short,
+            &format!("{} bytes to hash", deploy_size - 1)
+        ),
         "{one_byte_short:?}"
     );
 

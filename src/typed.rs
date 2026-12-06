@@ -355,13 +355,11 @@ mod tests {
                 V9_SYS_TAG_BYTES,
             ),
         ] {
-            let err: Error = decode_inner::<()>(
-                bytes,
-                DEFAULT_MAX_TRANSACTION_SIZE,
-                expected,
-                |_| panic!("upstream typed boom"),
-            )
-            .unwrap_err();
+            let err: Error =
+                decode_inner::<()>(bytes, DEFAULT_MAX_TRANSACTION_SIZE, expected, |_| {
+                    panic!("upstream typed boom")
+                })
+                .unwrap_err();
 
             assert_eq!(
                 err,

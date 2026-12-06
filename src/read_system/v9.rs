@@ -6,7 +6,9 @@ use crate::{LedgerVersion, SystemTransactionKind};
 
 const LEDGER_VERSION: LedgerVersion = LedgerVersion::V9;
 
-fn map_version_specific(tx: &ledger::structure::SystemTransaction) -> Option<SystemTransactionKind> {
+fn map_version_specific(
+    tx: &ledger::structure::SystemTransaction,
+) -> Option<SystemTransactionKind> {
     match tx {
         ledger::structure::SystemTransaction::DistributeReserve { amount } => {
             Some(SystemTransactionKind::DistributeReserve { amount: *amount })
