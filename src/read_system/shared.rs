@@ -13,7 +13,9 @@ use super::ledger::structure::{
     SystemTransaction as LedgerSystemTransaction,
 };
 use super::{LEDGER_VERSION, map_version_specific};
-use crate::read_system::{check_list_limit, serialize_parameters, variant_name};
+use crate::read_system::{
+    check_list_lengths_before_decode, check_list_limit, serialize_parameters, variant_name,
+};
 use crate::{
     ClaimKind, Limits, ShieldedOutputInstruction, SystemTransaction, SystemTransactionKind,
     UnshieldedOutputInstruction,
@@ -29,6 +31,7 @@ pub(crate) fn decode(mut bytes: &[u8]) -> Result<LedgerSystemTransaction, String
 /// Reads a system transaction of this ledger version (including its tag)
 /// within `limits`.
 pub(crate) fn read(bytes: &[u8], limits: Limits) -> Result<SystemTransaction, String> {
+    check_list_lengths_before_decode(bytes, limits.max_items)?;
     let tx = decode(bytes)?;
     within_budget(&tx, limits.max_items)?;
 

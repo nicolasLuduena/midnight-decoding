@@ -12,7 +12,7 @@ use midnight_decoding::{
     UnshieldedOutputInstruction, inspect, read_system_transaction,
     read_system_transaction_with_limits, read_transaction,
 };
-use midnight_serialize::{tagged_deserialize, tagged_serialize};
+use midnight_serialize::{Serializable, tagged_deserialize, tagged_serialize};
 
 use super::coin_structure::coin::{
     Nonce, PublicKey, ShieldedTokenType, UnshieldedTokenType, UserAddress,
@@ -399,6 +399,87 @@ fn truncated_trailing_garbage_and_huge_length_prefix_are_malformed() {
     huge_len.extend([0x01, 0x00, 0xfe, 0xff, 0xff, 0xff]);
     let err = read_system_transaction(&huge_len).unwrap_err();
     assert!(matches!(err, Error::Malformed(_)), "{err:?}");
+    assert_no_tool_name(&err);
+}
+
+#[test]
+fn huge_length_prefix_is_refused_by_item_limit_before_decoding_elements() {
+    let mut max_u32 = Vec::new();
+    Serializable::serialize(&u32::MAX, &mut max_u32).unwrap();
+
+    // Variant headers before each list's SCALE u32 length prefix, with zero
+    // element bytes following. Refusal with the item-limit message (rather
+    // than EOF) proves the list length is checked before upstream deserializes
+    // or reserves capacity for the Vec.
+    let headers: &[(&str, &[u8])] = &[
+        ("DistributeNight", &[1u8, 0u8]),
+        ("PayFromTreasuryShielded", &[3u8]),
+        ("PayFromTreasuryUnshielded", &[4u8]),
+        ("CNightGeneratesDustUpdate", &[6u8]),
+    ];
+
+    for (label, header) in headers {
+        let mut bytes = format!("midnight:{SYS_TAG}:").into_bytes();
+        bytes.extend_from_slice(header);
+        bytes.extend_from_slice(&max_u32);
+
+        let err = read_system_transaction(&bytes).unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                Error::Malformed(reason)
+                    if reason.contains(&u32::MAX.to_string())
+                        && reason.contains(&format!("more than the {DEFAULT_MAX_ITEMS} item limit"))
+            ),
+            "{label}: {err:?}"
+        );
+        assert_no_tool_name(&err);
+    }
+}
+
+#[test]
+fn large_distribute_night_with_tight_max_items_is_refused_before_walking_elements() {
+    let outputs = vec![unshielded_output(1, 1); 50_000];
+    let bytes = serialize(&UpstreamSystemTransaction::DistributeNight(
+        LedgerClaimKind::Reward,
+        outputs,
+    ));
+    assert!(
+        bytes.len() < midnight_decoding::DEFAULT_MAX_TRANSACTION_SIZE,
+        "{} bytes",
+        bytes.len()
+    );
+
+    let tight = Limits {
+        max_items: 10,
+        ..Limits::default()
+    };
+
+    // Full ~3.1 MiB DistributeNight with 50,000 outputs refused quickly.
+    let start = std::time::Instant::now();
+    let err = read_system_transaction_with_limits(&bytes, tight).unwrap_err();
+    let took = start.elapsed();
+    assert!(
+        matches!(
+            &err,
+            Error::Malformed(reason) if reason.contains("50000 items, more than the 10 item limit")
+        ),
+        "{err:?}"
+    );
+    assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
+    assert_no_tool_name(&err);
+
+    // Truncated right after the length prefix (no elements present): still
+    // refused by the item limit rather than EOF, proving elements are not walked.
+    let prefix_len = format!("midnight:{SYS_TAG}:").len() + 2 + 4;
+    let err = read_system_transaction_with_limits(&bytes[..prefix_len], tight).unwrap_err();
+    assert!(
+        matches!(
+            &err,
+            Error::Malformed(reason) if reason.contains("50000 items, more than the 10 item limit")
+        ),
+        "{err:?}"
+    );
     assert_no_tool_name(&err);
 }
 

@@ -2,7 +2,7 @@
 
 use std::fmt::{self, Write as _};
 
-use midnight_serialize::{Serializable, Tagged, tagged_serialize};
+use midnight_serialize::{Deserializable, Serializable, Tagged, tagged_serialize};
 
 #[cfg(feature = "ledger-8")]
 pub(crate) mod v8;
@@ -17,6 +17,54 @@ fn check_list_limit(count: usize, max_items: usize) -> Result<(), String> {
             "it holds {count} items, more than the {max_items} item limit"
         ));
     }
+    Ok(())
+}
+
+/// Checks the list length prefix of a serialized `SystemTransaction` from the
+/// raw bytes before upstream deserialization runs.
+///
+/// Upstream `Vec<T>::deserialize` reserves up to 32 MiB from the SCALE-encoded
+/// `u32` length prefix and decodes every element before returning. Both
+/// Ledger 8 (`system-transaction[v6]`) and Ledger 9 (`system-transaction[v9]`)
+/// use the same enum discriminants and field ordering for every variant that
+/// carries a list:
+///
+/// - `1`: `DistributeNight(ClaimKind, Vec<OutputInstructionUnshielded>)` (1-byte
+///   `ClaimKind` discriminant followed by the `Vec` length prefix).
+/// - `3`: `PayFromTreasuryShielded { outputs: Vec<...>, .. }` (`Vec` length
+///   prefix immediately after the variant discriminant).
+/// - `4`: `PayFromTreasuryUnshielded { outputs: Vec<...>, .. }` (`Vec` length
+///   prefix immediately after the variant discriminant).
+/// - `6`: `CNightGeneratesDustUpdate { events: Vec<...> }` (`Vec` length prefix
+///   immediately after the variant discriminant).
+///
+/// All other variants (`OverwriteParameters`, `PayBlockRewardsToTreasury`,
+/// `DistributeReserve`, `UnlockToTreasury`, `UnlockToReserve`) carry no dynamic
+/// lists. If the body is truncated or has a non-canonical prefix, this check
+/// returns `Ok(())` so upstream `decode` produces its normal malformed error.
+fn check_list_lengths_before_decode(bytes: &[u8], max_items: usize) -> Result<(), String> {
+    let (_, mut body) =
+        crate::tags::split_tag_and_body(bytes).ok_or("the bytes do not start with a tag")?;
+
+    let Ok(discriminant) = u8::deserialize(&mut body, 0) else {
+        return Ok(());
+    };
+
+    let list_len = match discriminant {
+        1 => {
+            let Ok(_claim_kind) = u8::deserialize(&mut body, 0) else {
+                return Ok(());
+            };
+            u32::deserialize(&mut body, 0).ok()
+        }
+        3 | 4 | 6 => u32::deserialize(&mut body, 0).ok(),
+        _ => None,
+    };
+
+    if let Some(len) = list_len {
+        check_list_limit(len as usize, max_items)?;
+    }
+
     Ok(())
 }
 
