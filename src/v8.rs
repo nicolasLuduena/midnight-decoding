@@ -62,6 +62,7 @@ const MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
 #[path = "read.rs"]
 mod read;
 
+pub(crate) use read::Full;
 #[cfg(test)]
 pub(crate) use read::tag;
 
@@ -69,6 +70,14 @@ pub(crate) use read::tag;
 #[cfg(test)]
 pub(crate) fn system_transaction_tag() -> std::borrow::Cow<'static, str> {
     <ledger::structure::SystemTransaction as midnight_serialize::Tagged>::tag()
+}
+
+/// Deserializes a Ledger 8 transaction (including its tag) into the upstream
+/// type, first checking from the raw storage node graph that expanding shared
+/// subtrees stays within [`MAX_WRITTEN_OUT_NODES`].
+pub(crate) fn decode(bytes: &[u8]) -> Result<Full, String> {
+    within_written_out_size(bytes)?;
+    read::decode(bytes)
 }
 
 /// Reads a Ledger 8 transaction (including its tag) within `limits`, first

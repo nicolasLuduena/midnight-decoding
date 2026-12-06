@@ -38,6 +38,8 @@ const LOGGED: Option<fn(&Pushed) -> Log> = Some(logged);
 #[path = "read.rs"]
 mod read;
 
+pub(crate) use read::Full;
+pub(crate) use read::decode;
 pub(crate) use read::read;
 #[cfg(test)]
 pub(crate) use read::tag;

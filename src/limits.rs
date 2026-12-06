@@ -43,6 +43,12 @@ pub const DEFAULT_MAX_LOGGED_BYTES: usize = DEFAULT_MAX_TRANSACTION_SIZE;
 /// [`Limits::default`] applies conservative limits suitable for untrusted
 /// input from a network peer or public endpoint. Callers can adjust individual
 /// fields and pass the struct to [`crate::read_transaction_with_limits`].
+///
+/// Note that the item, deployment-hashing, transcript-operation, and
+/// logged-byte limits apply only to Read (`read_transaction` and
+/// `read_transaction_with_limits`). Typed decoding under `typed` enforces only
+/// the maximum transaction size limit and thread containment; walking the
+/// returned upstream types is the caller's responsibility.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// Maximum allowed length of the serialized transaction input, in bytes.

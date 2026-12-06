@@ -11,12 +11,21 @@
 //!   description, enforcing configurable [`Limits`] and running each decode on
 //!   a dedicated thread with a large stack so panics and deep nesting are
 //!   safely contained.
+//! - The `typed` module (available when at least one ledger feature is
+//!   enabled) hands back transactions as the upstream ledger's own Rust types
+//!   per version and re-exports the pinned upstream crates. Typed decode
+//!   enforces the byte size limit and the same thread containment as Read; the
+//!   item limits in [`Limits`] apply only to Read, and walking upstream types
+//!   is the caller's responsibility.
 
 #![warn(missing_docs)]
 
 use std::fmt;
 
 use sha2::{Digest, Sha256};
+
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+pub mod typed;
 
 #[cfg(any(feature = "ledger-8", feature = "ledger-9", test))]
 mod contained;

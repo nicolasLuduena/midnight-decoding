@@ -42,7 +42,7 @@ use crate::{
 };
 
 /// A fully instantiated on-chain transaction for this ledger version.
-type Full = LedgerTransaction<Signature, ProofMarker, PureGeneratorPedersen, DefaultDB>;
+pub(crate) type Full = LedgerTransaction<Signature, ProofMarker, PureGeneratorPedersen, DefaultDB>;
 type Standard = StandardTransaction<Signature, ProofMarker, PureGeneratorPedersen, DefaultDB>;
 type Offer = UnshieldedOffer<Signature, DefaultDB>;
 type CoinOffer = LedgerShieldedOffer<Proof, DefaultDB>;
@@ -56,6 +56,13 @@ type Key = ArenaHash<<DefaultDB as DB>::Hasher>;
 #[cfg(test)]
 pub(crate) fn tag() -> Cow<'static, str> {
     <Full as Tagged>::tag()
+}
+
+/// Deserializes a transaction of this ledger version (including its tag) into
+/// the upstream ledger's own transaction type without applying Read's item
+/// limits.
+pub(crate) fn decode(mut bytes: &[u8]) -> Result<Full, String> {
+    tagged_deserialize(&mut bytes).map_err(|error| error.to_string())
 }
 
 /// Reads a transaction of this ledger version (including its tag) within
