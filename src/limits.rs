@@ -1,0 +1,79 @@
+//! Configurable limits enforced while reading untrusted transaction bytes.
+
+/// Default maximum transaction size in bytes: 4 MiB, four times the 1 MiB
+/// transaction limit Midnight launches with.
+pub const DEFAULT_MAX_TRANSACTION_SIZE: usize = 4 << 20;
+
+/// Default maximum total items in a single transaction: 10,000.
+///
+/// Counts intents, contract actions, unshielded inputs and outputs, shielded
+/// offers and the shielded coins inside them, and Dust spends and
+/// registrations. Under initial Ledger 8 and Ledger 9 block limits, no valid
+/// block can hold a transaction near this count.
+pub const DEFAULT_MAX_ITEMS: usize = 10_000;
+
+/// Default maximum bytes hashed when computing deployed contract addresses in
+/// a single transaction: 4 MiB.
+///
+/// A deployment's address is the hash of the full tagged serialization of the
+/// deployment, including its initial state. Deployments that share state store
+/// it once in the transaction but each hashes it in full, so this cap bounds
+/// total hashing work.
+pub const DEFAULT_MAX_HASHED_BYTES: usize = DEFAULT_MAX_TRANSACTION_SIZE;
+
+/// Default maximum transcript operations walked across all contract calls in a
+/// transaction to read contract events: 1 Mi (1,048,576).
+///
+/// Past this limit, contract events are left unread with a reason while the
+/// rest of the transaction is still returned.
+pub const DEFAULT_MAX_TRANSCRIPT_OPS: usize = 1 << 20;
+
+/// Default maximum bytes of logged values read across all contract calls in a
+/// transaction: 4 MiB.
+///
+/// Measured as the ledger VM charges each `log` operation (32 bytes per
+/// storage node plus the node's own bytes, or just over the VM's 512 KiB
+/// single-log limit for values the VM refuses to log). Past this limit,
+/// contract events are left unread with a reason while the rest of the
+/// transaction is still returned.
+pub const DEFAULT_MAX_LOGGED_BYTES: usize = DEFAULT_MAX_TRANSACTION_SIZE;
+
+/// Bounds enforced when reading a transaction from untrusted bytes.
+///
+/// [`Limits::default`] applies conservative limits suitable for untrusted
+/// input from a network peer or public endpoint. Callers can adjust individual
+/// fields and pass the struct to [`crate::read_transaction_with_limits`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Maximum allowed length of the serialized transaction input, in bytes.
+    ///
+    /// Also bounds the total bytes of contract entry point names copied across
+    /// calls and referenced across contract events.
+    pub max_transaction_size: usize,
+    /// Maximum total items across intents, contract actions, unshielded coins,
+    /// shielded offers and their coins, and Dust actions.
+    pub max_items: usize,
+    /// Maximum total bytes hashed when computing addresses of deployed
+    /// contracts in one transaction.
+    pub max_hashed_bytes: usize,
+    /// Maximum total transcript operations walked across all contract calls to
+    /// extract contract events. Exceeding this leaves events unread with a
+    /// reason while still returning the rest of the transaction.
+    pub max_transcript_ops: usize,
+    /// Maximum total bytes of logged values read across all contract calls to
+    /// extract contract events. Exceeding this leaves events unread with a
+    /// reason while still returning the rest of the transaction.
+    pub max_logged_bytes: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_transaction_size: DEFAULT_MAX_TRANSACTION_SIZE,
+            max_items: DEFAULT_MAX_ITEMS,
+            max_hashed_bytes: DEFAULT_MAX_HASHED_BYTES,
+            max_transcript_ops: DEFAULT_MAX_TRANSCRIPT_OPS,
+            max_logged_bytes: DEFAULT_MAX_LOGGED_BYTES,
+        }
+    }
+}

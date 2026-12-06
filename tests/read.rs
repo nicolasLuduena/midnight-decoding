@@ -1,0 +1,427 @@
+//! Integration tests for reading Midnight transactions through the public
+//! `midnight_decoding::read_transaction` and
+//! `midnight_decoding::read_transaction_with_limits` entry points.
+
+use midnight_decoding::{
+    DEFAULT_MAX_TRANSACTION_SIZE, Error, LedgerVersion, Limits, read_transaction,
+    read_transaction_with_limits,
+};
+
+#[cfg(feature = "ledger-9")]
+use midnight_decoding::{
+    ActionKind, ContractEvent, ContractEvents, DustActions, EventType, Part, TransactionKind,
+    inspect,
+};
+
+const LEDGER_8_TAG: &str = "midnight:transaction[v9](signature[v1],proof,pedersen-schnorr[v1]):";
+const LEDGER_9_TAG: &str = "midnight:transaction[v12](signature[v2],proof,pedersen-schnorr[v1]):";
+
+fn unhex(text: &str) -> Vec<u8> {
+    hex::decode(text.trim()).unwrap()
+}
+
+fn preprod_ledger_8_transaction() -> Vec<u8> {
+    unhex(include_str!("fixtures/preprod_transaction_ledger_8.hex"))
+}
+
+fn preprod_ledger_9_transaction() -> Vec<u8> {
+    unhex(include_str!("fixtures/preprod_transaction_ledger_9.hex"))
+}
+
+fn assert_no_tool_name(err: &Error) {
+    let msg = err.to_string().to_lowercase();
+    assert!(!msg.contains("oura"), "error message named Oura: {err}");
+}
+
+#[test]
+fn bytes_without_a_serialization_tag_are_not_a_transaction() {
+    for bytes in [
+        &b"garbage"[..],
+        b"",
+        b"midnight:no second colon",
+        b"midnight::",
+    ] {
+        let err = read_transaction(bytes).unwrap_err();
+        assert_eq!(err, Error::NotTagged, "{bytes:?}");
+        assert!(!err.is_retryable());
+        assert_no_tool_name(&err);
+    }
+}
+
+#[test]
+fn another_ledger_version_is_not_supported_and_named() {
+    let mut other =
+        b"midnight:transaction[v99](signature[v9],proof,pedersen-schnorr[v9]):".to_vec();
+    other.extend([1, 2, 3]);
+
+    let err = read_transaction(&other).unwrap_err();
+
+    assert_eq!(
+        err,
+        Error::UnsupportedVersion(
+            "transaction[v99](signature[v9],proof,pedersen-schnorr[v9])".into()
+        )
+    );
+    assert!(err.to_string().contains("transaction[v99]"), "{err}");
+    assert!(!err.is_retryable());
+    assert_no_tool_name(&err);
+}
+
+#[test]
+fn a_tag_that_differs_from_ledger_8_s_after_the_version_is_not_supported() {
+    // Ledger 8's `transaction[v9]` paired with Ledger 9's signature type.
+    let mut other = b"midnight:transaction[v9](signature[v2],proof,pedersen-schnorr[v1]):".to_vec();
+    other.extend(&preprod_ledger_8_transaction()[LEDGER_8_TAG.len()..]);
+
+    let err = read_transaction(&other).unwrap_err();
+
+    assert_eq!(
+        err,
+        Error::UnsupportedVersion(
+            "transaction[v9](signature[v2],proof,pedersen-schnorr[v1])".into()
+        )
+    );
+    assert!(err.to_string().contains("ledger version"), "{err}");
+    assert_no_tool_name(&err);
+}
+
+#[test]
+fn a_tag_that_differs_from_ledger_9_s_after_the_version_is_not_supported() {
+    // Ledger 9's `transaction[v12]` paired with Ledger 8's signature type.
+    let mut other =
+        b"midnight:transaction[v12](signature[v1],proof,pedersen-schnorr[v1]):".to_vec();
+    other.extend(&preprod_ledger_9_transaction()[LEDGER_9_TAG.len()..]);
+
+    let err = read_transaction(&other).unwrap_err();
+    assert_eq!(
+        err,
+        Error::UnsupportedVersion(
+            "transaction[v12](signature[v1],proof,pedersen-schnorr[v1])".into()
+        )
+    );
+    assert_no_tool_name(&err);
+}
+
+#[test]
+fn system_transaction_tag_is_refused_by_transaction_reader() {
+    let err = read_transaction(b"midnight:system-transaction[v9]:\x01\x02").unwrap_err();
+    assert!(
+        matches!(&err, Error::Malformed(reason) if reason.contains("system transaction")),
+        "{err:?}"
+    );
+    assert_no_tool_name(&err);
+}
+
+#[test]
+fn ledger_8_transaction_returns_version_not_compiled_in() {
+    let err = read_transaction(&preprod_ledger_8_transaction()).unwrap_err();
+    assert_eq!(err, Error::VersionNotCompiledIn(LedgerVersion::V8));
+    assert!(err.to_string().contains("Ledger 8"), "{err}");
+    assert!(err.to_string().contains("ledger-8"), "{err}");
+    assert!(!err.is_retryable());
+    assert_no_tool_name(&err);
+}
+
+#[cfg(not(feature = "ledger-9"))]
+#[test]
+fn ledger_9_transaction_without_feature_returns_version_not_compiled_in() {
+    let err = read_transaction(&preprod_ledger_9_transaction()).unwrap_err();
+    assert_eq!(err, Error::VersionNotCompiledIn(LedgerVersion::V9));
+    assert!(err.to_string().contains("Ledger 9"), "{err}");
+    assert!(err.to_string().contains("ledger-9"), "{err}");
+    assert!(!err.is_retryable());
+    assert_no_tool_name(&err);
+}
+
+#[test]
+fn a_transaction_larger_than_the_default_cap_is_not_read() {
+    let mut bytes = preprod_ledger_9_transaction();
+    bytes.resize(DEFAULT_MAX_TRANSACTION_SIZE + 1, 0);
+
+    let err = read_transaction(&bytes).unwrap_err();
+    assert_eq!(
+        err,
+        Error::TooLarge {
+            size: DEFAULT_MAX_TRANSACTION_SIZE + 1,
+            limit: DEFAULT_MAX_TRANSACTION_SIZE,
+        }
+    );
+    assert!(
+        err.to_string()
+            .contains(&DEFAULT_MAX_TRANSACTION_SIZE.to_string()),
+        "{err}"
+    );
+    assert!(!err.is_retryable());
+    assert_no_tool_name(&err);
+}
+
+#[test]
+fn caller_can_pass_a_smaller_size_limit() {
+    let bytes = preprod_ledger_9_transaction();
+    let limits = Limits {
+        max_transaction_size: 100,
+        ..Limits::default()
+    };
+
+    let err = read_transaction_with_limits(&bytes, limits).unwrap_err();
+    assert_eq!(
+        err,
+        Error::TooLarge {
+            size: bytes.len(),
+            limit: 100,
+        }
+    );
+    assert!(err.to_string().contains("100"), "{err}");
+    assert_no_tool_name(&err);
+}
+
+#[cfg(feature = "ledger-9")]
+mod ledger_9 {
+    use super::*;
+
+    #[test]
+    fn a_real_ledger_9_transaction_reads_to_its_hash() {
+        let bytes = preprod_ledger_9_transaction();
+        let tx = read_transaction(&bytes).unwrap();
+
+        // The hash the chain's own `Midnight.TxApplied` event reports for it.
+        assert_eq!(
+            hex::encode(tx.hash),
+            "48ed7dc287694fc23c78ab54ecbbb21a6ccc837275ab9395ebbfe1f0aa300a45"
+        );
+        assert_eq!(tx.hash, inspect(&bytes).unwrap().hash);
+        assert_eq!(tx.ledger_version, LedgerVersion::V9);
+        assert_eq!(tx.ledger_version.as_u32(), 9);
+        assert_eq!(tx.kind, TransactionKind::Standard);
+    }
+
+    #[test]
+    fn a_real_ledger_9_transaction_names_the_contracts_it_calls_and_their_entry_points() {
+        let tx = read_transaction(&preprod_ledger_9_transaction()).unwrap();
+
+        let actions: Vec<_> = tx
+            .contract_actions
+            .iter()
+            .map(|action| {
+                (
+                    action.kind,
+                    hex::encode(action.contract),
+                    action.entry_point.as_deref(),
+                )
+            })
+            .collect();
+
+        assert_eq!(
+            actions,
+            [
+                (
+                    ActionKind::Call,
+                    "68fd36c0f59c3850185ffcf631e885a963f1931093b5497c9b01c0134843b7b7".to_string(),
+                    Some("submitNative"),
+                ),
+                (
+                    ActionKind::Call,
+                    "798e602d58ca65bae159464f43091bd790b3ef23f10abb49d962bc0efeb00c5e".to_string(),
+                    Some("signBidirectional"),
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_real_ledger_9_transaction_says_what_its_dust_spends_offer_and_when_it_expires() {
+        let tx = read_transaction(&preprod_ledger_9_transaction()).unwrap();
+
+        assert_eq!(
+            tx.dust_actions,
+            DustActions {
+                spends: 1,
+                fee_offered_by_spends: 994745061203658,
+                registrations: 0,
+                fee_allowed_from_registrations: 0,
+            }
+        );
+        assert_eq!(tx.ttl, Some(1794422618));
+    }
+
+    #[test]
+    fn a_real_ledger_9_transaction_without_coins_has_none() {
+        let tx = read_transaction(&preprod_ledger_9_transaction()).unwrap();
+
+        assert_eq!(tx.unshielded_inputs, []);
+        assert_eq!(tx.unshielded_outputs, []);
+        assert_eq!(tx.shielded_offers, []);
+    }
+
+    #[test]
+    fn the_event_a_real_contract_call_emitted_is_read_off_its_transcript() {
+        let tx = read_transaction(&preprod_ledger_9_transaction()).unwrap();
+
+        let data = hex::decode(
+            "5369676e4269646972656374696f6e616c4576656e7400000000000000000000\
+             014d0e72c05dc8f269d6824639c349aa29a5f5db1fba30ff1b8308d0532c5546\
+             00\
+             68fd36c0f59c3850185ffcf631e885a963f1931093b5497c9b01c0134843b7b7\
+             01",
+        )
+        .unwrap();
+
+        let event = ContractEvent {
+            action: 1,
+            part: Part::Guaranteed,
+            version: 1,
+            event_type: EventType::Misc,
+            data,
+        };
+        assert_eq!(
+            tx.contract_events,
+            ContractEvents::Read(vec![event.clone()])
+        );
+        assert_eq!(event.name(), Some("SignBidirectionalEvent"));
+
+        let call = &tx.contract_actions[1];
+        assert_eq!(
+            hex::encode(call.contract),
+            "798e602d58ca65bae159464f43091bd790b3ef23f10abb49d962bc0efeb00c5e"
+        );
+        assert_eq!(call.entry_point.as_deref(), Some("signBidirectional"));
+        assert_eq!(call.segment, 59864);
+
+        assert_eq!(tx.unreadable_logs(), Some(0));
+        assert!(
+            tx.contract_actions
+                .iter()
+                .all(|a| a.unreadable_logs == Some(0))
+        );
+    }
+
+    #[test]
+    fn a_cut_short_transaction_is_malformed() {
+        let tx = preprod_ledger_9_transaction();
+        for len in (LEDGER_9_TAG.len()..tx.len())
+            .step_by(61)
+            .chain([tx.len() - 1])
+        {
+            let err = read_transaction(&tx[..len]).unwrap_err();
+            assert!(
+                matches!(err, Error::Malformed(_)),
+                "{LEDGER_9_TAG} {len} bytes: {err:?}"
+            );
+            assert_no_tool_name(&err);
+        }
+    }
+
+    #[test]
+    fn garbage_after_a_valid_tag_is_malformed() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut garbage = |len: usize| -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    state as u8
+                })
+                .collect()
+        };
+
+        for len in [1, 8, 64, 4096] {
+            let mut bytes = LEDGER_9_TAG.as_bytes().to_vec();
+            bytes.extend(garbage(len));
+
+            let err = read_transaction(&bytes).unwrap_err();
+            assert!(
+                matches!(err, Error::Malformed(_)),
+                "{LEDGER_9_TAG} {len} bytes: {err:?}"
+            );
+            assert_no_tool_name(&err);
+        }
+    }
+
+    #[test]
+    fn a_huge_length_prefix_is_malformed() {
+        let tag = LEDGER_9_TAG.as_bytes();
+
+        // A node list claiming roughly a billion nodes, followed by nothing.
+        let mut nodes = tag.to_vec();
+        nodes.extend([0xfe, 0xff, 0xff, 0xff]);
+
+        // One node without children claiming roughly a billion bytes of data,
+        // followed by 16 bytes.
+        let mut data = tag.to_vec();
+        data.extend([0x04, 0x00, 0xfe, 0xff, 0xff, 0xff]);
+        data.extend([0xab; 16]);
+
+        for bytes in [nodes, data] {
+            let err = read_transaction(&bytes).unwrap_err();
+            assert!(matches!(err, Error::Malformed(_)), "{err:?}");
+            assert_no_tool_name(&err);
+        }
+    }
+
+    #[test]
+    fn caller_custom_limits_apply_to_real_ledger_9_transaction() {
+        let bytes = preprod_ledger_9_transaction();
+
+        // The real Ledger 9 transaction has 5 items: 2 intents, 2 calls, 1 Dust spend.
+        let too_few_items = read_transaction_with_limits(
+            &bytes,
+            Limits {
+                max_items: 4,
+                ..Limits::default()
+            },
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&too_few_items, Error::Malformed(reason) if reason.contains("more than 4")),
+            "{too_few_items:?}"
+        );
+        assert_no_tool_name(&too_few_items);
+
+        let exact_items = read_transaction_with_limits(
+            &bytes,
+            Limits {
+                max_items: 5,
+                ..Limits::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(exact_items.contract_actions.len(), 2);
+
+        // Tight transcript operation limit leaves events refused while returning
+        // the rest of the transaction.
+        let refused_ops = read_transaction_with_limits(
+            &bytes,
+            Limits {
+                max_transcript_ops: 1,
+                ..Limits::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            matches!(&refused_ops.contract_events, ContractEvents::Refused(reason) if reason.contains("1 operation limit")),
+            "{:?}",
+            refused_ops.contract_events
+        );
+        assert_eq!(refused_ops.contract_actions.len(), 2);
+        assert_eq!(refused_ops.unreadable_logs(), None);
+
+        // Tight logged-bytes limit leaves events refused while returning the
+        // rest of the transaction.
+        let refused_logged = read_transaction_with_limits(
+            &bytes,
+            Limits {
+                max_logged_bytes: 1,
+                ..Limits::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            matches!(&refused_logged.contract_events, ContractEvents::Refused(reason) if reason.contains("1-byte limit")),
+            "{:?}",
+            refused_logged.contract_events
+        );
+        assert_eq!(refused_logged.contract_actions.len(), 2);
+        assert_eq!(refused_logged.unreadable_logs(), None);
+    }
+}

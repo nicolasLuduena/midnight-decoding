@@ -26,8 +26,16 @@ jobs:
       - run: cargo fmt --all -- --check
 
   clippy:
-    name: Clippy (no default features)
+    name: Clippy (${{ matrix.features.name }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        features:
+          - name: no-default-features
+            args: --no-default-features
+          - name: ledger-9
+            args: --no-default-features --features ledger-9
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.95
@@ -35,16 +43,24 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ci-clippy-no-default-features
-      - run: cargo clippy --locked --all-targets --no-default-features -- -D warnings
+          shared-key: ci-clippy-${{ matrix.features.name }}
+      - run: cargo clippy --locked --all-targets ${{ matrix.features.args }} -- -D warnings
 
   test:
-    name: Test (no default features)
+    name: Test (${{ matrix.features.name }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        features:
+          - name: no-default-features
+            args: --no-default-features
+          - name: ledger-9
+            args: --no-default-features --features ledger-9
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.95
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ci-test-no-default-features
-      - run: cargo test --locked --no-default-features
+          shared-key: ci-test-${{ matrix.features.name }}
+      - run: cargo test --locked ${{ matrix.features.args }}

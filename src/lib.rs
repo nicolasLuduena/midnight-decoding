@@ -1,10 +1,16 @@
-//! Inspect Midnight transaction bytes across ledger versions.
+//! Inspect and decode Midnight transactions across ledger versions.
 //!
 //! A Midnight transaction or system transaction is serialized behind a text
-//! prefix of the form `midnight:<tag>:`. [`inspect`] splits that tag, looks it
-//! up in this crate's tag table to determine the payload kind and ledger
-//! version, and computes the SHA-256 hash of the bytes without pulling in any
-//! upstream Midnight ledger crate.
+//! prefix of the form `midnight:<tag>:`.
+//!
+//! - [`inspect`] splits that tag, looks it up in this crate's tag table to
+//!   determine the payload kind and ledger version, and computes the SHA-256
+//!   hash of the bytes without pulling in any upstream Midnight ledger crate.
+//! - [`read_transaction`] and [`read_transaction_with_limits`] decode
+//!   untrusted transaction bytes into a plain, version-neutral [`Transaction`]
+//!   description, enforcing configurable [`Limits`] and running each decode on
+//!   a dedicated thread with a large stack so panics and deep nesting are
+//!   safely contained.
 
 #![warn(missing_docs)]
 
@@ -12,7 +18,24 @@ use std::fmt;
 
 use sha2::{Digest, Sha256};
 
+#[cfg(any(feature = "ledger-9", test))]
+mod contained;
+mod events;
+mod limits;
+mod model;
 mod tags;
+#[cfg(feature = "ledger-9")]
+mod v9;
+
+pub use events::{ContractEvent, ContractEvents, EventType};
+pub use limits::{
+    DEFAULT_MAX_HASHED_BYTES, DEFAULT_MAX_ITEMS, DEFAULT_MAX_LOGGED_BYTES,
+    DEFAULT_MAX_TRANSACTION_SIZE, DEFAULT_MAX_TRANSCRIPT_OPS, Limits,
+};
+pub use model::{
+    ActionKind, Claim, ClaimKind, ContractAction, DustActions, Part, ShieldedOffer, Transaction,
+    TransactionKind, UnshieldedInput, UnshieldedOutput,
+};
 
 /// A Midnight ledger version known to this crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -90,7 +113,13 @@ impl Inspection {
     }
 }
 
-/// Why serialized Midnight bytes could not be inspected.
+/// Why serialized Midnight bytes could not be inspected or read.
+///
+/// Every variant except [`Error::Unavailable`] describes a property of the
+/// input bytes or build configuration, so calling again with the same bytes
+/// returns the same error. [`Error::Unavailable`] indicates a transient
+/// host-level failure (such as being unable to spawn the reader thread), so
+/// retrying later may succeed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
@@ -98,6 +127,52 @@ pub enum Error {
     /// whose closing `:` appears within the tag length limit.
     #[error("the bytes do not start with a Midnight serialization tag")]
     NotTagged,
+
+    /// The bytes start with a well-formed Midnight serialization tag that this
+    /// crate does not know.
+    #[error("unsupported Midnight ledger version: the transaction is tagged `{0}`")]
+    UnsupportedVersion(String),
+
+    /// The bytes belong to a ledger version known to this crate, but support
+    /// for that version was not enabled when the crate was compiled.
+    #[error(
+        "support for {0} is not compiled in: enable the `ledger-{version}` feature",
+        version = .0.as_u32()
+    )]
+    VersionNotCompiledIn(LedgerVersion),
+
+    /// The input exceeds the configured maximum transaction size.
+    #[error("the transaction takes {size} bytes, more than the {limit}-byte limit")]
+    TooLarge {
+        /// Actual length of the input slice, in bytes.
+        size: usize,
+        /// Configured maximum length, in bytes.
+        limit: usize,
+    },
+
+    /// The bytes could not be deserialized or exceeded a structural limit
+    /// (such as item count, entry point name size, or deployment hash size).
+    #[error("the transaction is malformed: {0}")]
+    Malformed(String),
+
+    /// An upstream ledger crate panicked while reading the transaction.
+    #[error("the ledger failed reading the transaction: {0}")]
+    LedgerFailed(String),
+
+    /// The transaction could not be read right now due to a host-level failure
+    /// such as being unable to spawn the reader thread. Retrying later may
+    /// succeed.
+    #[error("the transaction could not be read right now: {0}")]
+    Unavailable(String),
+}
+
+impl Error {
+    /// Returns `true` when this error reflects a transient host failure worth
+    /// retrying (namely [`Error::Unavailable`]), and `false` for permanent
+    /// input or configuration errors.
+    pub const fn is_retryable(&self) -> bool {
+        matches!(self, Self::Unavailable(_))
+    }
 }
 
 /// Inspects serialized Midnight bytes without decoding them.
@@ -134,4 +209,77 @@ pub fn inspect(bytes: &[u8]) -> Result<Inspection, Error> {
         kind,
         hash,
     })
+}
+
+/// Reads a serialized Midnight transaction into a version-neutral
+/// [`Transaction`] using [`Limits::default`].
+///
+/// Dispatches by exact serialization tag to the matching ledger version's
+/// crates, verifies structural limits before walking lists, and runs decoding
+/// on a dedicated thread so panics and deep nesting are safely contained.
+///
+/// # Errors
+///
+/// - [`Error::TooLarge`] if `bytes` exceeds [`DEFAULT_MAX_TRANSACTION_SIZE`].
+/// - [`Error::NotTagged`] if `bytes` has no valid `midnight:<tag>:` prefix.
+/// - [`Error::UnsupportedVersion`] if the tag is not known to this crate.
+/// - [`Error::VersionNotCompiledIn`] if the tag belongs to a known ledger
+///   version whose Cargo feature was not enabled.
+/// - [`Error::Malformed`] if deserialization fails, a structural limit is
+///   exceeded, or the payload is a system transaction rather than a user
+///   transaction.
+/// - [`Error::LedgerFailed`] if the upstream ledger crate panics.
+/// - [`Error::Unavailable`] if the reader thread could not be started.
+///
+/// # Examples
+///
+/// ```no_run
+/// use midnight_decoding::{TransactionKind, read_transaction};
+///
+/// # fn main() -> Result<(), midnight_decoding::Error> {
+/// let bytes: &[u8] = &[];
+/// let tx = read_transaction(bytes)?;
+/// println!("ledger: {}, hash: {:02x?}", tx.ledger_version, tx.hash);
+/// if let TransactionKind::ClaimRewards(claim) = &tx.kind {
+///     println!("claimed {} Night", claim.value);
+/// }
+/// # Ok(())
+/// # }
+/// ```
+pub fn read_transaction(bytes: &[u8]) -> Result<Transaction, Error> {
+    read_transaction_with_limits(bytes, Limits::default())
+}
+
+/// Reads a serialized Midnight transaction into a version-neutral
+/// [`Transaction`] while enforcing caller-supplied [`Limits`].
+///
+/// See [`read_transaction`] for details on dispatch, thread containment, and
+/// error variants.
+pub fn read_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Transaction, Error> {
+    if bytes.len() > limits.max_transaction_size {
+        return Err(Error::TooLarge {
+            size: bytes.len(),
+            limit: limits.max_transaction_size,
+        });
+    }
+
+    let tag = tags::split_tag(bytes).ok_or(Error::NotTagged)?;
+
+    match tags::lookup(tag) {
+        PayloadKind::Transaction(LedgerVersion::V9) => {
+            #[cfg(feature = "ledger-9")]
+            {
+                contained::run_contained(contained::READER_STACK, || v9::read(bytes, limits))
+            }
+            #[cfg(not(feature = "ledger-9"))]
+            {
+                Err(Error::VersionNotCompiledIn(LedgerVersion::V9))
+            }
+        }
+        PayloadKind::Transaction(version) => Err(Error::VersionNotCompiledIn(version)),
+        PayloadKind::SystemTransaction(_) => Err(Error::Malformed(format!(
+            "expected a transaction, got a system transaction tagged `{tag}`"
+        ))),
+        PayloadKind::Unknown => Err(Error::UnsupportedVersion(tag.to_string())),
+    }
 }

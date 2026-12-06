@@ -57,3 +57,40 @@ pub(crate) fn lookup(tag: &str) -> PayloadKind {
         .find(|entry| entry.tag == tag)
         .map_or(PayloadKind::Unknown, |entry| entry.kind)
 }
+
+#[cfg(all(test, feature = "ledger-9"))]
+mod v9_tag_tests {
+    use super::*;
+
+    #[test]
+    fn ledger_9_rows_match_pinned_upstream_tags() {
+        let expected_tx_tag = crate::v9::tag();
+        let expected_sys_tag = crate::v9::system_transaction_tag();
+
+        let v9_rows: Vec<(PayloadKind, &str)> = KNOWN_TAGS
+            .iter()
+            .filter(|entry| {
+                matches!(
+                    entry.kind,
+                    PayloadKind::Transaction(LedgerVersion::V9)
+                        | PayloadKind::SystemTransaction(LedgerVersion::V9)
+                )
+            })
+            .map(|entry| (entry.kind, entry.tag))
+            .collect();
+
+        assert_eq!(
+            v9_rows,
+            vec![
+                (
+                    PayloadKind::Transaction(LedgerVersion::V9),
+                    expected_tx_tag.as_ref(),
+                ),
+                (
+                    PayloadKind::SystemTransaction(LedgerVersion::V9),
+                    expected_sys_tag.as_ref(),
+                ),
+            ]
+        );
+    }
+}
