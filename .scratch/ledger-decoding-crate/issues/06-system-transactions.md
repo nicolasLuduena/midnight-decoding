@@ -4,16 +4,16 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] One read function for system transactions dispatches on the tag to the ledger version, with the same errors, size limit and thread containment as transactions
-- [ ] Every system transaction kind each pinned ledger version defines is named in the neutral type
-- [ ] Kinds that distribute Night or pay from the treasury expose each recipient and amount, and the token type where the kind has one; kinds that move a single amount expose it
-- [ ] A parameter update exposes the new parameters as the ledger's serialized bytes
-- [ ] A kind the model has no detail for comes back named, not as an error
-- [ ] The hash equals the one the upstream ledger computes
-- [ ] Lists inside a system transaction are bounded by the item limit before they are walked
-- [ ] Constructed system transactions of each kind are read back with the values they were built with, for both ledger versions, through the public function
-- [ ] Giving a system transaction to the transaction reader, or the reverse, gives an error that says which kind of bytes it was given
-- [ ] Each version's typed module has the upstream system transaction type and a decode function for it (if ticket 05 has not landed, add the module with only this)
-- [ ] The README shows the system transaction reader
+- [x] One read function for system transactions dispatches on the tag to the ledger version, with the same errors, size limit and thread containment as transactions
+- [x] Every system transaction kind each pinned ledger version defines is named in the neutral type
+- [x] Kinds that distribute Night or pay from the treasury expose each recipient and amount, and the token type where the kind has one; kinds that move a single amount expose it
+- [x] A parameter update exposes the new parameters as the ledger's serialized bytes
+- [x] A kind the model has no detail for comes back named, not as an error
+- [x] The hash equals the one the upstream ledger computes
+- [x] Lists inside a system transaction are bounded by the item limit before they are walked
+- [x] Constructed system transactions of each kind are read back with the values they were built with, for both ledger versions, through the public function
+- [x] Giving a system transaction to the transaction reader, or the reverse, gives an error that says which kind of bytes it was given
+- [x] Each version's typed module has the upstream system transaction type and a decode function for it (if ticket 05 has not landed, add the module with only this)
+- [x] The README shows the system transaction reader
