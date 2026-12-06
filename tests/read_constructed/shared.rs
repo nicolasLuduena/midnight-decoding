@@ -14,20 +14,30 @@ use midnight_base_crypto::hash::HashOutput;
 use midnight_base_crypto::time::Timestamp;
 use midnight_decoding::{
     ActionKind, Claim, ClaimKind, ContractAction, DEFAULT_MAX_ITEMS, DEFAULT_MAX_TRANSACTION_SIZE,
-    DustActions as ReadDustActions, Error, Limits, Part, ShieldedOffer, Transaction,
-    TransactionKind, UnshieldedInput, UnshieldedOutput, read_transaction,
-    read_transaction_with_limits,
+    DustActions as ReadDustActions, DustRegistration as ReadDustRegistration,
+    DustSpend as ReadDustSpend, Error, Intent as ReadIntent, Limits,
+    MaintenanceUpdate as ReadMaintenanceUpdate, Part, ShieldedDelta, ShieldedInput, ShieldedOffer,
+    ShieldedOutput, ShieldedTransient, Transaction, TransactionIdentifier, TransactionKind,
+    UnshieldedInput, UnshieldedOutput, read_transaction, read_transaction_with_limits,
 };
-use midnight_serialize::{tagged_deserialize, tagged_serialize};
+use midnight_serialize::{Serializable, tagged_deserialize, tagged_serialize};
 
-use super::coin_structure::coin::{Commitment, Nonce, Nullifier, UnshieldedTokenType, UserAddress};
+use super::coin_structure::coin::{
+    Commitment, Nonce, Nullifier, ShieldedTokenType, UnshieldedTokenType, UserAddress,
+};
 use super::coin_structure::contract::ContractAddress;
-use super::ledger::dust::{DustActions, DustRegistration};
+use super::ledger::dust::{
+    DustActions, DustCommitment, DustNullifier, DustPublicKey, DustRegistration,
+};
+use super::ledger::semantics::{TransactionContext, TransactionResult};
 use super::ledger::structure::{
     ClaimKind as LedgerClaimKind, ClaimRewardsTransaction, ContractAction as LedgerAction,
-    ContractCall, ContractDeploy, Intent, IntentHash, MaintenanceUpdate, ProofMarker,
-    StandardTransaction, Transaction as LedgerTransaction, UnshieldedOffer, UtxoOutput, UtxoSpend,
+    ContractCall, ContractDeploy, ContractOperationVersion, Intent, IntentHash, LedgerState,
+    MaintenanceUpdate, ProofMarker, SingleUpdate, StandardTransaction,
+    Transaction as LedgerTransaction, UnshieldedOffer, UtxoOutput, UtxoSpend,
 };
+use super::ledger::verify::WellFormedStrictness;
+use super::onchain_runtime::context::BlockContext;
 use super::onchain_runtime::ops::Op;
 use super::onchain_runtime::result_mode::ResultModeVerify;
 use super::onchain_runtime::state::{AlignedValueChecked, ChargedState, ContractState, StateValue};
@@ -35,15 +45,15 @@ use super::onchain_runtime::transcript::Transcript;
 use super::storage::arena::Sp;
 use super::storage::storage::{Array, HashMap};
 use super::storage::{DefaultDB, Storable};
-use super::transient_crypto::commitment::{Pedersen, PureGeneratorPedersen};
+use super::transient_crypto::commitment::{Pedersen, PedersenRandomness, PureGeneratorPedersen};
 use super::transient_crypto::curve::Fr;
 use super::transient_crypto::merkle_tree::MerkleTreeDigest;
 use super::transient_crypto::proofs::Proof;
-use super::zswap::{Input, Offer as ShieldedCoins, Output, Transient};
+use super::zswap::{CoinCiphertext, Delta, Input, Offer as ShieldedCoins, Output, Transient};
 
 use super::{
     CALLS, DUST_SEGMENT, ENTRY_POINT, LEDGER_VERSION, LOGS_OF_NONE, REAL_FEE, REAL_ITEMS, SEGMENT,
-    Signature, key, real_bytes,
+    Signature, dummy_verifier_key, key, real_bytes,
 };
 
 pub type Full = LedgerTransaction<Signature, ProofMarker, PureGeneratorPedersen, DefaultDB>;
@@ -255,6 +265,19 @@ pub fn shielded_transient(byte: u8) -> Transient<Proof, DefaultDB> {
     }
 }
 
+pub fn sample_ciphertext(seed: u64) -> CoinCiphertext {
+    CoinCiphertext {
+        c: commitment().0,
+        ciph: std::array::from_fn(|i| Fr::from(seed + i as u64)),
+    }
+}
+
+pub fn tagged_bytes<T: Serializable + midnight_serialize::Tagged>(value: &T) -> Vec<u8> {
+    let mut out = vec![];
+    tagged_serialize(value, &mut out).unwrap();
+    out
+}
+
 pub fn shielded(
     inputs: Array<Input<Proof, DefaultDB>, DefaultDB>,
     outputs: Array<Output<Proof, DefaultDB>, DefaultDB>,
@@ -346,13 +369,22 @@ fn hash_matches_upstream_ledger_hash_for_constructed_standard_transaction() {
 
 #[test]
 fn constructed_unshielded_coins_are_read_with_their_part() {
-    let tx = read(with_intent(|intent| {
+    let standard = with_intent(|intent| {
         intent.guaranteed_unshielded_offer =
             unshielded(vec![spend(1500, 7)].into(), vec![output(1000, 4)].into());
         intent.fallible_unshielded_offer =
             unshielded(vec![spend(30, 2)].into(), vec![output(25, 5)].into());
-    }))
-    .unwrap();
+    });
+    let erased = standard
+        .intents
+        .get(&SEGMENT)
+        .unwrap()
+        .erase_proofs()
+        .erase_signatures();
+    let guaranteed_hash = erased.intent_hash(0).0.0;
+    let fallible_hash = erased.intent_hash(SEGMENT).0.0;
+
+    let tx = read(standard).unwrap();
 
     let input = |part, value, output_no| UnshieldedInput {
         segment: SEGMENT,
@@ -371,21 +403,190 @@ fn constructed_unshielded_coins_are_read_with_their_part() {
         ]
     );
 
-    let output = |part, value, owner| UnshieldedOutput {
+    let output = |part, value, owner, intent_hash, output_no| UnshieldedOutput {
         segment: SEGMENT,
         part,
         owner: [owner; 32],
         token_type: [2; 32],
         value,
+        intent_hash,
+        output_no,
     };
     assert_eq!(
         tx.unshielded_outputs,
         [
-            output(Part::Guaranteed, 1000, 4),
-            output(Part::Fallible, 25, 5)
+            output(Part::Guaranteed, 1000, 4, guaranteed_hash, 0),
+            output(Part::Fallible, 25, 5, fallible_hash, 0)
         ]
     );
     assert_eq!(tx.ledger_version, LEDGER_VERSION);
+}
+
+#[test]
+fn created_unshielded_coin_identities_match_upstream_ledger_state_and_later_spends() {
+    let tblock = Timestamp::from_secs(500);
+    let block_context = BlockContext {
+        tblock,
+        tblock_err: 0,
+        parent_block_hash: HashOutput([0; 32]),
+        last_block_time: tblock,
+    };
+    let mut strictness = WellFormedStrictness::default();
+    strictness.enforce_balancing = false;
+    strictness.verify_native_proofs = false;
+    strictness.verify_contract_proofs = false;
+    strictness.verify_signatures = false;
+    strictness.enforce_limits = false;
+
+    let own_output = |value: u128| UtxoOutput {
+        value,
+        owner: UserAddress::from(key()),
+        type_: UnshieldedTokenType(hash(2)),
+    };
+    let mut guaranteed_outputs = vec![own_output(1000), output(2000, 4)];
+    guaranteed_outputs.sort();
+    let mut fallible_outputs = vec![own_output(300), output(400, 5)];
+    fallible_outputs.sort();
+
+    let mut intent1 = real_intent();
+    intent1.actions = Array::new();
+    intent1.dust_actions = None;
+    intent1.ttl = Timestamp::from_secs(1000);
+    intent1.binding_commitment = PureGeneratorPedersen::largest_representable();
+    intent1.guaranteed_unshielded_offer = unshielded(Array::new(), guaranteed_outputs.into());
+    intent1.fallible_unshielded_offer = unshielded(Array::new(), fallible_outputs.into());
+
+    let mut standard1 = real();
+    standard1.guaranteed_coins = None;
+    standard1.fallible_coins = HashMap::new();
+    standard1.binding_randomness = PedersenRandomness::from(1u64);
+    standard1.intents = HashMap::new().insert(5, intent1);
+    let tx1 = LedgerTransaction::Standard(standard1.clone());
+
+    let read1 = read_bytes(&bytes(&tx1)).unwrap();
+    assert_eq!(read1.unshielded_outputs.len(), 4);
+
+    let state0 = LedgerState::<DefaultDB>::new(&standard1.network_id);
+    let verified1 = tx1
+        .erase_proofs()
+        .well_formed(&state0, strictness, tblock)
+        .unwrap();
+    let context1 = TransactionContext {
+        ref_state: state0.clone(),
+        block_context: block_context.clone(),
+        whitelist: None,
+    };
+    let (state1, result1) = state0.apply(&verified1, &context1);
+    assert!(
+        matches!(result1, TransactionResult::Success(_)),
+        "expected tx1 to apply cleanly, got {result1:?}"
+    );
+
+    let mut ledger_utxos: Vec<_> = state1
+        .utxo
+        .utxos
+        .iter()
+        .map(|entry| {
+            let utxo = &entry.0;
+            (
+                utxo.owner.0.0,
+                utxo.type_.0.0,
+                utxo.value,
+                utxo.intent_hash.0.0,
+                utxo.output_no,
+            )
+        })
+        .collect();
+    ledger_utxos.sort();
+
+    let mut read_utxos: Vec<_> = read1
+        .unshielded_outputs
+        .iter()
+        .map(|out| {
+            (
+                out.owner,
+                out.token_type,
+                out.value,
+                out.intent_hash,
+                out.output_no,
+            )
+        })
+        .collect();
+    read_utxos.sort();
+
+    assert_eq!(read_utxos, ledger_utxos);
+
+    // Spend one guaranteed output and one fallible output created by tx1
+    // using the identities returned by `read_transaction`.
+    let spent_guaranteed = read1
+        .unshielded_outputs
+        .iter()
+        .find(|o| o.part == Part::Guaranteed && o.owner == key_address())
+        .unwrap();
+    let spent_fallible = read1
+        .unshielded_outputs
+        .iter()
+        .find(|o| o.part == Part::Fallible && o.owner == key_address())
+        .unwrap();
+    assert_ne!(spent_guaranteed.intent_hash, spent_fallible.intent_hash);
+
+    let spend_of = |coin: &UnshieldedOutput| UtxoSpend {
+        value: coin.value,
+        owner: key(),
+        type_: UnshieldedTokenType(HashOutput(coin.token_type)),
+        intent_hash: IntentHash(HashOutput(coin.intent_hash)),
+        output_no: coin.output_no,
+    };
+
+    let mut intent2 = real_intent();
+    intent2.actions = Array::new();
+    intent2.dust_actions = None;
+    intent2.ttl = Timestamp::from_secs(1100);
+    intent2.binding_commitment = PureGeneratorPedersen::largest_representable();
+    intent2.guaranteed_unshielded_offer =
+        unshielded(vec![spend_of(spent_guaranteed)].into(), Array::new());
+    intent2.fallible_unshielded_offer =
+        unshielded(vec![spend_of(spent_fallible)].into(), Array::new());
+
+    let mut standard2 = standard1;
+    standard2.binding_randomness = PedersenRandomness::from(1u64);
+    standard2.intents = HashMap::new().insert(9, intent2);
+    let tx2 = LedgerTransaction::Standard(standard2);
+
+    // Verify the upstream ledger accepts spending those exact coin identities.
+    let verified2 = tx2
+        .erase_proofs()
+        .well_formed(&state1, strictness, tblock)
+        .unwrap();
+    let context2 = TransactionContext {
+        ref_state: state1.clone(),
+        block_context,
+        whitelist: None,
+    };
+    let (state2, result2) = state1.apply(&verified2, &context2);
+    assert!(
+        matches!(result2, TransactionResult::Success(_)),
+        "expected tx2 to apply cleanly, got {result2:?}"
+    );
+    assert_eq!(state2.utxo.utxos.size(), 2);
+
+    // Verify reading tx2 returns the exact same coin identities on its inputs.
+    let read2 = read_bytes(&bytes(&tx2)).unwrap();
+    assert_eq!(read2.unshielded_inputs.len(), 2);
+    assert_eq!(
+        (
+            read2.unshielded_inputs[0].intent_hash,
+            read2.unshielded_inputs[0].output_no,
+        ),
+        (spent_guaranteed.intent_hash, spent_guaranteed.output_no)
+    );
+    assert_eq!(
+        (
+            read2.unshielded_inputs[1].intent_hash,
+            read2.unshielded_inputs[1].output_no,
+        ),
+        (spent_fallible.intent_hash, spent_fallible.output_no)
+    );
 }
 
 #[test]
@@ -402,7 +603,34 @@ fn constructed_intents_are_read_in_segment_order_and_the_earliest_ttl_is_given()
         standard.intents = standard.intents.insert(segment, intent);
     }
 
-    let tx = read(standard).unwrap();
+    let tx = read(standard.clone()).unwrap();
+
+    let expected_intents: Vec<_> = {
+        let mut pairs: Vec<_> = standard.intents().collect();
+        pairs.sort_by_key(|(segment, _)| *segment);
+        pairs
+            .into_iter()
+            .map(|(segment, intent)| ReadIntent {
+                segment,
+                hash: intent
+                    .erase_proofs()
+                    .erase_signatures()
+                    .intent_hash(segment)
+                    .0
+                    .0,
+                ttl: intent.ttl.to_secs(),
+            })
+            .collect()
+    };
+    assert_eq!(tx.intents, expected_intents);
+    assert_eq!(
+        tx.intents.iter().map(|i| i.segment).collect::<Vec<_>>(),
+        [DUST_SEGMENT, 4, 6, 9]
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>()
+    );
 
     let outputs: Vec<_> = tx
         .unshielded_outputs
@@ -422,23 +650,53 @@ fn constructed_intents_are_read_in_segment_order_and_the_earliest_ttl_is_given()
 
 #[test]
 fn a_constructed_deployment_and_maintenance_update_name_their_contract() {
+    let deploy_state = ContractState {
+        data: ChargedState::new(StateValue::Cell(Sp::new(AlignedValue::from(vec![
+            1u8, 2, 3,
+        ])))),
+        ..ContractState::default()
+    };
     let deploy = ContractDeploy {
-        initial_state: ContractState::<DefaultDB>::default(),
+        initial_state: deploy_state.clone(),
         nonce: hash(5),
     };
     let deployed = deploy.address().0.0;
+    let expected_state_bytes = tagged_bytes(&deploy_state);
 
-    let maintain = MaintenanceUpdate {
+    let maintain_with_changes = MaintenanceUpdate {
         address: ContractAddress(hash(6)),
-        updates: Array::new(),
+        updates: vec![
+            SingleUpdate::VerifierKeyRemove(
+                b"old_entry".to_vec().into(),
+                ContractOperationVersion::V3,
+            ),
+            SingleUpdate::VerifierKeyInsert(b"new_entry".to_vec().into(), dummy_verifier_key()),
+            SingleUpdate::VerifierKeyInsert(vec![0xff, 0xfe].into(), dummy_verifier_key()),
+            SingleUpdate::ReplaceAuthority(
+                ContractState::<DefaultDB>::default().maintenance_authority,
+            ),
+        ]
+        .into(),
         counter: 3,
+        signatures: Array::new(),
+    };
+
+    let maintain_no_authority = MaintenanceUpdate {
+        address: ContractAddress(hash(7)),
+        updates: vec![SingleUpdate::VerifierKeyRemove(
+            b"retired".to_vec().into(),
+            ContractOperationVersion::V3,
+        )]
+        .into(),
+        counter: 4,
         signatures: Array::new(),
     };
 
     let tx = read(with_intent(|intent| {
         intent.actions = Array::from(vec![
             Action::Deploy(Sp::new(deploy.clone())),
-            Action::Maintain(maintain.clone()),
+            Action::Maintain(maintain_with_changes.clone()),
+            Action::Maintain(maintain_no_authority.clone()),
         ]);
     }))
     .unwrap();
@@ -453,6 +711,8 @@ fn a_constructed_deployment_and_maintenance_update_name_their_contract() {
                 contract: deployed,
                 entry_point: None,
                 unreadable_logs: LOGS_OF_NONE,
+                initial_state: Some(expected_state_bytes),
+                maintenance_update: None,
             },
             ContractAction {
                 segment: SEGMENT,
@@ -461,9 +721,36 @@ fn a_constructed_deployment_and_maintenance_update_name_their_contract() {
                 contract: [6; 32],
                 entry_point: None,
                 unreadable_logs: LOGS_OF_NONE,
+                initial_state: None,
+                maintenance_update: Some(ReadMaintenanceUpdate {
+                    counter: 3,
+                    replaces_authority: true,
+                    verifier_keys_inserted: vec![Some("new_entry".into()), None],
+                    verifier_keys_removed: vec![Some("old_entry".into())],
+                }),
+            },
+            ContractAction {
+                segment: SEGMENT,
+                parts: vec![Part::Fallible],
+                kind: ActionKind::Maintain,
+                contract: [7; 32],
+                entry_point: None,
+                unreadable_logs: LOGS_OF_NONE,
+                initial_state: None,
+                maintenance_update: Some(ReadMaintenanceUpdate {
+                    counter: 4,
+                    replaces_authority: false,
+                    verifier_keys_inserted: vec![],
+                    verifier_keys_removed: vec![Some("retired".into())],
+                }),
             },
         ]
     );
+
+    // Deployment initial_state round-trips back to the upstream ContractState.
+    let decoded_state: ContractState<DefaultDB> =
+        tagged_deserialize(&mut tx.contract_actions[0].initial_state.as_deref().unwrap()).unwrap();
+    assert_eq!(decoded_state, deploy_state);
 }
 
 #[test]
@@ -509,21 +796,60 @@ fn a_constructed_call_runs_in_the_parts_it_has_a_transcript_for() {
 }
 
 #[test]
-fn constructed_dust_registrations_say_what_fees_they_allow() {
+fn constructed_dust_spends_and_registrations_report_every_non_proof_field_and_totals() {
+    let fr_bytes = |fr: Fr| -> [u8; 32] { fr.as_le_bytes().try_into().unwrap() };
+
+    let old_nullifier = Fr::from(111u64);
+    let new_commitment = Fr::from(222u64);
+    let dust_pk = Fr::from(333u64);
+
     let tx = read(with_dust(|dust| {
-        dust.registrations = vec![registration(500), registration(250)].into();
+        let mut spend = dust.spends.iter_deref().next().unwrap().clone();
+        spend.v_fee = REAL_FEE;
+        spend.old_nullifier = DustNullifier(old_nullifier);
+        spend.new_commitment = DustCommitment(new_commitment);
+        dust.spends = vec![spend].into();
+        dust.ctime = Timestamp::from_secs(1_700_000_123);
+
+        let mut delegate = registration(500);
+        delegate.dust_address = Some(Sp::new(DustPublicKey(dust_pk)));
+        let deregister = registration(250);
+        dust.registrations = vec![delegate, deregister].into();
     }))
     .unwrap();
 
     assert_eq!(
         tx.dust_actions,
         ReadDustActions {
-            spends: 1,
+            spends: vec![ReadDustSpend {
+                segment: DUST_SEGMENT,
+                ctime: 1_700_000_123,
+                v_fee: REAL_FEE,
+                old_nullifier: fr_bytes(old_nullifier),
+                new_commitment: fr_bytes(new_commitment),
+            }],
             fee_offered_by_spends: REAL_FEE,
-            registrations: 2,
+            registrations: vec![
+                ReadDustRegistration {
+                    segment: DUST_SEGMENT,
+                    ctime: 1_700_000_123,
+                    night_address: key_address(),
+                    dust_address: Some(fr_bytes(dust_pk)),
+                    allow_fee_payment: 500,
+                },
+                ReadDustRegistration {
+                    segment: DUST_SEGMENT,
+                    ctime: 1_700_000_123,
+                    night_address: key_address(),
+                    dust_address: None,
+                    allow_fee_payment: 250,
+                },
+            ],
             fee_allowed_from_registrations: 750,
         }
     );
+    assert_eq!(tx.dust_actions.spend_count(), 1);
+    assert_eq!(tx.dust_actions.registration_count(), 2);
 }
 
 #[test]
@@ -537,21 +863,46 @@ fn constructed_dust_amounts_that_add_up_past_what_fits_are_malformed() {
 
 #[test]
 fn constructed_shielded_offers_are_counted_guaranteed_first_then_by_segment() {
-    let mut standard = real();
-    standard.guaranteed_coins = Some(Sp::new(shielded(
-        vec![shielded_input(1)].into(),
-        vec![shielded_output(2), shielded_output(3)].into(),
+    let ct_out = sample_ciphertext(10);
+    let ct_transient = sample_ciphertext(20);
+
+    let mut inp_with_contract = shielded_input(1);
+    inp_with_contract.contract_address = Some(Sp::new(ContractAddress(hash(0xaa))));
+
+    let mut out_with_ct = shielded_output(2);
+    out_with_ct.ciphertext = Some(Sp::new(ct_out.clone()));
+
+    let mut out_with_contract = shielded_output(3);
+    out_with_contract.contract_address = Some(Sp::new(ContractAddress(hash(0xbb))));
+
+    let mut transient = shielded_transient(4);
+    transient.contract_address = Some(Sp::new(ContractAddress(hash(0xcc))));
+    transient.ciphertext = Some(Sp::new(ct_transient.clone()));
+
+    let mut guaranteed = shielded(
+        vec![inp_with_contract].into(),
+        vec![out_with_ct, out_with_contract].into(),
         Array::new(),
-    )));
+    );
+    guaranteed.deltas = vec![
+        Delta {
+            token_type: ShieldedTokenType(hash(0x11)),
+            value: 500,
+        },
+        Delta {
+            token_type: ShieldedTokenType(hash(0x22)),
+            value: -250,
+        },
+    ]
+    .into();
+
+    let mut standard = real();
+    standard.guaranteed_coins = Some(Sp::new(guaranteed));
     standard.fallible_coins = standard
         .fallible_coins
         .insert(
             7,
-            shielded(
-                Array::new(),
-                Array::new(),
-                vec![shielded_transient(4)].into(),
-            ),
+            shielded(Array::new(), Array::new(), vec![transient].into()),
         )
         .insert(
             3,
@@ -560,21 +911,99 @@ fn constructed_shielded_offers_are_counted_guaranteed_first_then_by_segment() {
 
     let tx = read(standard).unwrap();
 
-    let offer = |segment, part, inputs, outputs, transients| ShieldedOffer {
-        segment,
-        part,
-        inputs,
-        outputs,
-        transients,
-    };
     assert_eq!(
         tx.shielded_offers,
         [
-            offer(0, Part::Guaranteed, 1, 2, 0),
-            offer(3, Part::Fallible, 1, 0, 0),
-            offer(7, Part::Fallible, 0, 0, 1),
+            ShieldedOffer {
+                segment: 0,
+                part: Part::Guaranteed,
+                inputs: vec![ShieldedInput {
+                    nullifier: [1; 32],
+                    contract: Some([0xaa; 32]),
+                }],
+                outputs: vec![
+                    ShieldedOutput {
+                        commitment: [2; 32],
+                        contract: None,
+                        ciphertext: Some(tagged_bytes(&ct_out)),
+                    },
+                    ShieldedOutput {
+                        commitment: [3; 32],
+                        contract: Some([0xbb; 32]),
+                        ciphertext: None,
+                    },
+                ],
+                transients: vec![],
+                deltas: vec![
+                    ShieldedDelta {
+                        token_type: [0x11; 32],
+                        value: 500,
+                    },
+                    ShieldedDelta {
+                        token_type: [0x22; 32],
+                        value: -250,
+                    },
+                ],
+            },
+            ShieldedOffer {
+                segment: 3,
+                part: Part::Fallible,
+                inputs: vec![ShieldedInput {
+                    nullifier: [5; 32],
+                    contract: None,
+                }],
+                outputs: vec![],
+                transients: vec![],
+                deltas: vec![],
+            },
+            ShieldedOffer {
+                segment: 7,
+                part: Part::Fallible,
+                inputs: vec![],
+                outputs: vec![],
+                transients: vec![ShieldedTransient {
+                    nullifier: [4; 32],
+                    commitment: [4; 32],
+                    contract: Some([0xcc; 32]),
+                    ciphertext: Some(tagged_bytes(&ct_transient)),
+                }],
+                deltas: vec![],
+            },
         ]
     );
+
+    // Counts the model previously exposed still hold.
+    let counts: Vec<_> = tx
+        .shielded_offers
+        .iter()
+        .map(|o| {
+            (
+                o.segment,
+                o.part,
+                o.input_count(),
+                o.output_count(),
+                o.transient_count(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            (0, Part::Guaranteed, 1, 2, 0),
+            (3, Part::Fallible, 1, 0, 0),
+            (7, Part::Fallible, 0, 0, 1),
+        ]
+    );
+
+    // Serialized ciphertext bytes deserialize back into the upstream CoinCiphertext.
+    let decoded_ct: CoinCiphertext = tagged_deserialize(
+        &mut tx.shielded_offers[0].outputs[0]
+            .ciphertext
+            .as_deref()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(decoded_ct, ct_out);
 }
 
 #[test]
@@ -607,9 +1036,74 @@ fn a_constructed_claim_names_who_claims_what_and_matches_upstream_hash() {
         );
         assert_eq!(tx.ledger_version, LEDGER_VERSION);
         assert_eq!(tx.ttl, None);
+        assert!(tx.intents.is_empty());
         assert!(tx.contract_actions.is_empty() && tx.shielded_offers.is_empty());
         assert_eq!(tx.dust_actions, ReadDustActions::default());
+
+        let expected_ids: Vec<Vec<u8>> = full
+            .identifiers()
+            .map(|id| {
+                let mut buf = vec![];
+                Serializable::serialize(&id, &mut buf).unwrap();
+                buf
+            })
+            .collect();
+        assert_eq!(expected_ids.len(), 1);
+        assert!(matches!(
+            tx.identifiers.as_slice(),
+            [TransactionIdentifier::Unique(_)]
+        ));
+        let got_ids: Vec<Vec<u8>> = tx
+            .identifiers
+            .iter()
+            .map(|id| id.to_ledger_bytes().to_vec())
+            .collect();
+        assert_eq!(got_ids, expected_ids);
     }
+}
+
+#[test]
+fn constructed_standard_transaction_identifiers_match_upstream_ledger() {
+    let mut standard = real();
+    standard.guaranteed_coins = Some(Sp::new(shielded(
+        vec![shielded_input(1)].into(),
+        vec![shielded_output(2)].into(),
+        Array::new(),
+    )));
+    standard.fallible_coins = standard.fallible_coins.insert(
+        7,
+        shielded(
+            Array::new(),
+            Array::new(),
+            vec![shielded_transient(4)].into(),
+        ),
+    );
+    let full = LedgerTransaction::Standard(standard);
+
+    let expected_ids: Vec<Vec<u8>> = full
+        .identifiers()
+        .map(|id| {
+            let mut buf = vec![];
+            Serializable::serialize(&id, &mut buf).unwrap();
+            buf
+        })
+        .collect();
+    // 1 input + 1 output + 2 (input & output) for 1 transient + 2 intents = 6 identifiers.
+    assert_eq!(expected_ids.len(), 6);
+
+    let tx = read_bytes(&bytes(&full)).unwrap();
+
+    assert!(
+        tx.identifiers
+            .iter()
+            .all(|id| matches!(id, TransactionIdentifier::Merged(_)))
+    );
+    let got_ids: Vec<Vec<u8>> = tx
+        .identifiers
+        .iter()
+        .map(|id| id.to_ledger_bytes().to_vec())
+        .collect();
+    assert_eq!(got_ids, expected_ids);
 }
 
 /// Item copies per intent used in default item-limit tests (3 * 4096 = 12,288).
@@ -661,6 +1155,37 @@ fn coins_and_dust_actions_repeated_past_the_item_budget_are_refused() {
         }
         standard
     };
+    let shielded_deltas = {
+        let mut standard = real();
+        let mut offer = shielded(Array::new(), Array::new(), Array::new());
+        offer.deltas = repeated(
+            Delta {
+                token_type: ShieldedTokenType(hash(1)),
+                value: 1,
+            },
+            COPIES,
+        );
+        for segment in SEGMENTS {
+            standard.fallible_coins = standard.fallible_coins.insert(segment, offer.clone());
+        }
+        standard
+    };
+
+    let maintenance_updates = with_intents(SEGMENT, SEGMENTS, |intent| {
+        let maintain = MaintenanceUpdate {
+            address: ContractAddress(hash(6)),
+            updates: repeated(
+                SingleUpdate::VerifierKeyRemove(
+                    b"ep".to_vec().into(),
+                    ContractOperationVersion::V3,
+                ),
+                COPIES,
+            ),
+            counter: 1,
+            signatures: Array::new(),
+        };
+        intent.actions = Array::from(vec![Action::Maintain(maintain)]);
+    });
 
     for (what, standard) in [
         ("unshielded inputs", unshielded_inputs),
@@ -668,6 +1193,8 @@ fn coins_and_dust_actions_repeated_past_the_item_budget_are_refused() {
         ("Dust spends", dust_spends),
         ("Dust registrations", dust_registrations),
         ("shielded inputs", shielded_inputs),
+        ("shielded deltas", shielded_deltas),
+        ("maintenance updates", maintenance_updates),
     ] {
         let result = read(standard);
 
@@ -753,6 +1280,96 @@ fn entry_point_names_repeated_past_the_size_cap_are_refused() {
     );
 }
 
+#[test]
+fn maintenance_entry_point_names_repeated_past_the_size_cap_are_refused() {
+    let big_entry_point =
+        SingleUpdate::VerifierKeyRemove(vec![b'm'; 1 << 20].into(), ContractOperationVersion::V3);
+    let maintain = MaintenanceUpdate {
+        address: ContractAddress(hash(6)),
+        updates: repeated(big_entry_point, 5),
+        counter: 1,
+        signatures: Array::new(),
+    };
+
+    let bytes = standard_bytes(with_intent(|intent| {
+        intent.actions = Array::from(vec![Action::Maintain(maintain.clone())]);
+    }));
+    assert!(bytes.len() < DEFAULT_MAX_TRANSACTION_SIZE);
+
+    let result = read_bytes(&bytes);
+
+    assert!(
+        refused(&result, "entry point names"),
+        "{:?}",
+        result.map(|_| ())
+    );
+}
+
+#[test]
+fn real_fixture_intents_identifiers_and_dust_spend_match_upstream_ledger() {
+    let standard = real();
+    let full = LedgerTransaction::Standard(standard.clone());
+    let tx = read_bytes(&real_bytes()).unwrap();
+
+    // Intents match upstream intent_hash and ttl in segment order.
+    let mut expected_intents: Vec<_> = standard
+        .intents()
+        .map(|(segment, intent)| ReadIntent {
+            segment,
+            hash: intent
+                .erase_proofs()
+                .erase_signatures()
+                .intent_hash(segment)
+                .0
+                .0,
+            ttl: intent.ttl.to_secs(),
+        })
+        .collect();
+    expected_intents.sort_by_key(|i| i.segment);
+    assert_eq!(tx.intents, expected_intents);
+
+    // Identifiers match upstream Transaction::identifiers().
+    let expected_ids: Vec<Vec<u8>> = full
+        .identifiers()
+        .map(|id| {
+            let mut buf = vec![];
+            Serializable::serialize(&id, &mut buf).unwrap();
+            buf
+        })
+        .collect();
+    let got_ids: Vec<Vec<u8>> = tx
+        .identifiers
+        .iter()
+        .map(|id| id.to_ledger_bytes().to_vec())
+        .collect();
+    assert_eq!(got_ids, expected_ids);
+
+    // Dust spend fields match upstream DustActions.
+    let dust_intent = standard.intents.get(&DUST_SEGMENT).unwrap();
+    let dust = dust_intent.dust_actions.as_ref().unwrap();
+    let upstream_spend = dust.spends.iter_deref().next().unwrap();
+    assert_eq!(
+        tx.dust_actions.spends,
+        [ReadDustSpend {
+            segment: DUST_SEGMENT,
+            ctime: dust.ctime.to_secs(),
+            v_fee: upstream_spend.v_fee,
+            old_nullifier: upstream_spend
+                .old_nullifier
+                .0
+                .as_le_bytes()
+                .try_into()
+                .unwrap(),
+            new_commitment: upstream_spend
+                .new_commitment
+                .0
+                .as_le_bytes()
+                .try_into()
+                .unwrap(),
+        }]
+    );
+}
+
 /// Builds a contract state containing `cells` map entries of 30,000 bytes each.
 pub fn large_state(cells: u8) -> ContractState<DefaultDB> {
     let map = (1..=cells).fold(HashMap::new(), |map, cell| {
@@ -785,6 +1402,10 @@ fn a_deployment_with_a_large_state_is_given_its_address() {
 
     let contracts: Vec<_> = tx.contract_actions.iter().map(|a| a.contract).collect();
     assert_eq!(contracts, [deploy.address().0.0]);
+    assert_eq!(
+        tx.contract_actions[0].initial_state,
+        Some(tagged_bytes(&deploy.initial_state))
+    );
 }
 
 #[test]
@@ -823,6 +1444,20 @@ fn caller_can_configure_max_hashed_bytes_limit() {
     );
     assert!(refused(&too_tight, "10000 bytes to hash"), "{too_tight:?}");
 
+    // Enough to hash the deployment once (~60 KB), but not enough to both
+    // hash it and serialize its initial state (~120 KB total).
+    let too_tight_for_state = read_transaction_with_limits(
+        &tx_bytes,
+        Limits {
+            max_hashed_bytes: 80_000,
+            ..Limits::default()
+        },
+    );
+    assert!(
+        refused(&too_tight_for_state, "80000 bytes to hash"),
+        "{too_tight_for_state:?}"
+    );
+
     // A generous limit accepts the same deployment.
     let accepted = read_transaction_with_limits(
         &tx_bytes,
@@ -833,6 +1468,10 @@ fn caller_can_configure_max_hashed_bytes_limit() {
     )
     .unwrap();
     assert_eq!(accepted.contract_actions[0].contract, deploy.address().0.0);
+    assert_eq!(
+        accepted.contract_actions[0].initial_state,
+        Some(tagged_bytes(&deploy.initial_state))
+    );
 }
 
 #[test]

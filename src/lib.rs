@@ -35,8 +35,10 @@ pub use limits::{
     DEFAULT_MAX_TRANSACTION_SIZE, DEFAULT_MAX_TRANSCRIPT_OPS, Limits,
 };
 pub use model::{
-    ActionKind, Claim, ClaimKind, ContractAction, DustActions, Part, ShieldedOffer, Transaction,
-    TransactionKind, UnshieldedInput, UnshieldedOutput,
+    ActionKind, Claim, ClaimKind, ContractAction, DustActions, DustRegistration, DustSpend, Intent,
+    MaintenanceUpdate, Part, ShieldedDelta, ShieldedInput, ShieldedOffer, ShieldedOutput,
+    ShieldedTransient, Transaction, TransactionIdentifier, TransactionKind, UnshieldedInput,
+    UnshieldedOutput,
 };
 
 /// A Midnight ledger version known to this crate.

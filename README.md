@@ -35,9 +35,17 @@ Note that `info.hash` is the SHA-256 of the input bytes as given. For canonical 
 
 ## Read
 
-`read_transaction` decodes untrusted transaction bytes of any compiled-in ledger version (Ledger 8 or Ledger 9) into one plain, version-neutral `Transaction` description (hash as computed by the ledger, ledger version, kind and claim details, earliest time to live, contract actions, unshielded inputs and outputs, shielded offer counts, Dust fee totals, and contract events). Ledger 9 reports typed contract events as `ContractEvents::Read(_)`; Ledger 8 keeps logs untyped and reports `ContractEvents::Untyped`.
+`read_transaction` decodes untrusted transaction bytes of any compiled-in ledger version (Ledger 8 or Ledger 9) into one plain, version-neutral `Transaction` description with enough detail to index without applying ledger state:
 
-Decoding runs on a dedicated thread with a 64 MiB stack and enforces limits on input size, item counts, deployment hashing, transcript operations, and logged bytes. Use `read_transaction_with_limits` to pass custom `Limits`.
+- transaction hash as computed by the ledger, ledger version, kind and reward-claim details, earliest time to live, and wallet-facing transaction `identifiers`;
+- every intent (`intents`) with its segment, ledger-computed intent hash, and time to live;
+- every contract action (`contract_actions`), including call entry points, deployed contract addresses and tagged serialized initial state, and maintenance update changes (authority replacement and inserted/removed verifier keys);
+- every unshielded input and created unshielded output (`unshielded_inputs`, `unshielded_outputs`), each carrying the `intent_hash` and `output_no` the ledger knows the coin by;
+- every shielded offer (`shielded_offers`) with its inputs (nullifiers, contract if any), outputs (commitments, contract if any, tagged ciphertexts if any), transients, declared value deltas per token type, and counts;
+- every Dust spend and Dust registration (`dust_actions.spends`, `dust_actions.registrations`) with all non-proof, non-signature fields alongside the fee totals;
+- contract events (`contract_events`): Ledger 9 reports typed contract events as `ContractEvents::Read(_)`; Ledger 8 keeps logs untyped and reports `ContractEvents::Untyped`.
+
+Decoding runs on a dedicated thread with a 64 MiB stack and enforces limits on input size, item counts, deployment hashing and serialization, transcript operations, and logged bytes. Use `read_transaction_with_limits` to pass custom `Limits`.
 
 ```rust
 use midnight_decoding::{ContractEvents, Limits, read_transaction, read_transaction_with_limits};
@@ -45,8 +53,13 @@ use midnight_decoding::{ContractEvents, Limits, read_transaction, read_transacti
 let tx = read_transaction(bytes)?;
 println!("ledger: {}", tx.ledger_version);
 println!("hash: {:02x?}", tx.hash);
+println!("intents: {}, identifiers: {}", tx.intents.len(), tx.identifiers.len());
 println!("contract actions: {}", tx.contract_actions.len());
-println!("Dust fee offered: {}", tx.dust_actions.fee_offered_by_spends);
+println!(
+    "Dust spends: {}, fee offered: {}",
+    tx.dust_actions.spend_count(),
+    tx.dust_actions.fee_offered_by_spends
+);
 
 match &tx.contract_events {
     ContractEvents::Read(events) => {

@@ -25,6 +25,15 @@ pub struct Transaction {
     /// Expiration time in seconds since the Unix epoch: the earliest time to
     /// live across all intents. `None` when the transaction has no intents.
     pub ttl: Option<u64>,
+    /// Intents carried by a standard transaction, in ascending segment order.
+    /// Empty for reward claims.
+    pub intents: Vec<Intent>,
+    /// Wallet-facing transaction identifiers derived by the upstream ledger.
+    ///
+    /// Wallets query indexers by these identifiers to locate their submitted
+    /// transactions even if a standard transaction was merged with another
+    /// before inclusion on chain.
+    pub identifiers: Vec<TransactionIdentifier>,
     /// Contract actions across all intents, in segment order and in execution
     /// order within each intent.
     pub contract_actions: Vec<ContractAction>,
@@ -67,6 +76,72 @@ pub enum TransactionKind {
     Standard,
     /// A claim of unshielded rewards. Has no intents and no Dust spends.
     ClaimRewards(Claim),
+}
+
+/// One intent inside a standard Midnight transaction.
+///
+/// Each intent carries a non-zero segment number chosen by its creator, an
+/// expiration timestamp, and its own contract actions, unshielded offers, and
+/// Dust actions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Intent {
+    /// Segment number under which this intent is stored in the transaction.
+    pub segment: u16,
+    /// Intent hash as computed by the upstream ledger for this intent and its
+    /// segment (`intent.erase_proofs().erase_signatures().intent_hash(segment)`).
+    ///
+    /// When the ledger creates unshielded coins from an intent's guaranteed
+    /// offer, it records them under `intent_hash(0)` (the guaranteed segment),
+    /// whereas coins from the fallible offer are recorded under
+    /// `intent_hash(segment)`.
+    pub hash: [u8; 32],
+    /// Expiration time of this intent, in seconds since the Unix epoch.
+    pub ttl: u64,
+}
+
+/// A wallet-facing identifier derived for a transaction by the Midnight ledger.
+///
+/// Standard transactions can be merged before block inclusion, which changes
+/// the transaction hash. Each shielded input, shielded output, shielded
+/// transient (input and output), and intent binding commitment contributes a
+/// [`Merged`](Self::Merged) identifier that remains stable across merges. A
+/// reward claim contributes a single [`Unique`](Self::Unique) identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TransactionIdentifier {
+    /// Identifier of a component of a standard transaction: the 32-byte
+    /// compressed Pedersen commitment point.
+    Merged([u8; 32]),
+    /// Identifier of a claim-rewards transaction: the 32-byte intent hash
+    /// derived from its Night output instruction.
+    Unique([u8; 32]),
+}
+
+impl TransactionIdentifier {
+    /// Returns the 32-byte inner commitment or hash payload of this
+    /// identifier.
+    pub const fn as_bytes(&self) -> &[u8; 32] {
+        match self {
+            Self::Merged(bytes) | Self::Unique(bytes) => bytes,
+        }
+    }
+
+    /// Encodes this identifier in the exact 33-byte binary format written by
+    /// the upstream ledger's `Serializable` implementation (`0x00` prefix for
+    /// [`Merged`](Self::Merged), `0x01` prefix for [`Unique`](Self::Unique)).
+    pub const fn to_ledger_bytes(&self) -> [u8; 33] {
+        let (tag, payload) = match self {
+            Self::Merged(bytes) => (0u8, bytes),
+            Self::Unique(bytes) => (1u8, bytes),
+        };
+        let mut out = [0u8; 33];
+        out[0] = tag;
+        let mut i = 0;
+        while i < 32 {
+            out[i + 1] = payload[i];
+            i += 1;
+        }
+        out
+    }
 }
 
 /// Details of a [`TransactionKind::ClaimRewards`] transaction.
@@ -135,6 +210,36 @@ pub struct ContractAction {
     /// maintenance updates when events are read; `None` when the transaction's
     /// events were not read.
     pub unreadable_logs: Option<u32>,
+    /// For [`ActionKind::Deploy`], the deployed contract's initial state in
+    /// the ledger's canonical tagged serialization format
+    /// (`midnight:contract-state[...]:...`). `None` for calls and maintenance
+    /// updates.
+    pub initial_state: Option<Vec<u8>>,
+    /// For [`ActionKind::Maintain`], what the maintenance update changes on
+    /// the target contract. `None` for calls and deployments.
+    pub maintenance_update: Option<MaintenanceUpdate>,
+}
+
+/// Changes declared by an [`ActionKind::Maintain`] contract action.
+///
+/// A maintenance update applies an ordered list of operations against a
+/// contract's maintenance authority and entry-point verifier keys (for
+/// example, removing an old verifier key before inserting its replacement).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaintenanceUpdate {
+    /// Monotonic maintenance counter required by the contract's current
+    /// maintenance authority to prevent replay.
+    pub counter: u32,
+    /// Whether this update replaces the contract's maintenance authority.
+    pub replaces_authority: bool,
+    /// Entry points that gain a verifier key in this update, in update order.
+    /// Each entry is `Some(name)` when the entry point identifier is valid
+    /// UTF-8 without control characters, or `None` for non-text identifiers.
+    pub verifier_keys_inserted: Vec<Option<String>>,
+    /// Entry points that lose a verifier key in this update, in update order.
+    /// Each entry is `Some(name)` when the entry point identifier is valid
+    /// UTF-8 without control characters, or `None` for non-text identifiers.
+    pub verifier_keys_removed: Vec<Option<String>>,
 }
 
 /// An unshielded coin spent by an intent.
@@ -169,9 +274,26 @@ pub struct UnshieldedOutput {
     pub token_type: [u8; 32],
     /// Coin value in the smallest unit of its token.
     pub value: u128,
+    /// Intent hash the ledger records on this created coin.
+    ///
+    /// For [`Part::Guaranteed`] outputs, the ledger hashes the erased intent
+    /// with segment `0` (the guaranteed segment); for [`Part::Fallible`]
+    /// outputs, it hashes the erased intent with [`segment`](Self::segment).
+    /// A later spend of this coin carries the same `intent_hash` and
+    /// `output_no` in [`UnshieldedInput`].
+    pub intent_hash: [u8; 32],
+    /// Zero-based output index of this coin within its creating offer
+    /// (numbered from `0` separately for an intent's guaranteed offer and its
+    /// fallible offer).
+    pub output_no: u32,
 }
 
-/// Summary counts of a shielded offer in a transaction.
+/// A shielded Zswap offer in a transaction.
+///
+/// A shielded offer carries spent coins ([`inputs`](Self::inputs)), newly
+/// created coins ([`outputs`](Self::outputs)), coins created and spent in the
+/// same transaction ([`transients`](Self::transients)), and declared net value
+/// deltas per shielded token type ([`deltas`](Self::deltas)).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShieldedOffer {
     /// `0` for the guaranteed offer (not tied to a single intent), or the
@@ -179,29 +301,163 @@ pub struct ShieldedOffer {
     pub segment: u16,
     /// Execution part of this shielded offer.
     pub part: Part,
-    /// Number of shielded coins spent by this offer.
-    pub inputs: u32,
-    /// Number of shielded coins created by this offer.
-    pub outputs: u32,
-    /// Number of shielded coins both created and spent within this offer.
-    pub transients: u32,
+    /// Shielded coins spent by this offer.
+    pub inputs: Vec<ShieldedInput>,
+    /// Shielded coins created by this offer.
+    pub outputs: Vec<ShieldedOutput>,
+    /// Shielded coins both created and spent within this offer.
+    pub transients: Vec<ShieldedTransient>,
+    /// Declared net value deltas per shielded token type.
+    pub deltas: Vec<ShieldedDelta>,
 }
 
-/// Totals of Dust fee spends and registrations across a transaction's intents.
+impl ShieldedOffer {
+    /// Returns the number of shielded coins spent by this offer.
+    pub fn input_count(&self) -> usize {
+        self.inputs.len()
+    }
+
+    /// Returns the number of shielded coins created by this offer.
+    pub fn output_count(&self) -> usize {
+        self.outputs.len()
+    }
+
+    /// Returns the number of shielded coins both created and spent within this
+    /// offer.
+    pub fn transient_count(&self) -> usize {
+        self.transients.len()
+    }
+}
+
+/// A shielded coin spent by a [`ShieldedOffer`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShieldedInput {
+    /// 32-byte nullifier that marks the spent shielded coin consumed on chain.
+    pub nullifier: [u8; 32],
+    /// Address of the contract spending this coin, or `None` when spent by a
+    /// user wallet.
+    pub contract: Option<[u8; 32]>,
+}
+
+/// A shielded coin created by a [`ShieldedOffer`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShieldedOutput {
+    /// 32-byte coin commitment added to the Zswap commitment tree on chain.
+    pub commitment: [u8; 32],
+    /// Address of the contract receiving this coin, or `None` when received by
+    /// a user wallet.
+    pub contract: Option<[u8; 32]>,
+    /// Encrypted coin details for the recipient wallet, serialized in the
+    /// ledger's canonical tagged `CoinCiphertext` format
+    /// (`midnight:zswap-coin-ciphertext[v1]:...`). `None` when no ciphertext
+    /// is attached (such as contract-owned outputs).
+    pub ciphertext: Option<Vec<u8>>,
+}
+
+/// A shielded coin both created and spent within the same [`ShieldedOffer`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShieldedTransient {
+    /// 32-byte nullifier of the transient coin's spend.
+    pub nullifier: [u8; 32],
+    /// 32-byte commitment of the transient coin's creation.
+    pub commitment: [u8; 32],
+    /// Address of the contract owning this coin, or `None` for a user coin.
+    pub contract: Option<[u8; 32]>,
+    /// Encrypted coin details serialized in the ledger's canonical tagged
+    /// `CoinCiphertext` format, or `None` when absent.
+    pub ciphertext: Option<Vec<u8>>,
+}
+
+/// Declared net value change for one shielded token type in a [`ShieldedOffer`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShieldedDelta {
+    /// 32-byte shielded token type (coin color) identifier.
+    pub token_type: [u8; 32],
+    /// Net value delta in the smallest unit of the token. Positive means the
+    /// offer spends more of this token than it creates (leaving value for
+    /// contracts or fees); negative means it creates more than it spends.
+    pub value: i128,
+}
+
+/// Dust fee spends, registrations, and fee totals across a transaction's
+/// intents.
 ///
 /// Dust amounts are denominated in SPECK, the smallest unit of Dust. Actual
 /// fees charged depend on block fee prices in chain state and are not stored
 /// in the transaction itself.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DustActions {
-    /// Number of Dust spends across all intents.
-    pub spends: u32,
+    /// Dust spends declared across all intents, in segment order.
+    pub spends: Vec<DustSpend>,
     /// Sum of `v_fee` offered for fees across all Dust spends, in SPECK.
     pub fee_offered_by_spends: u128,
-    /// Number of Dust registrations across all intents.
-    pub registrations: u32,
+    /// Dust registrations declared across all intents, in segment order.
+    pub registrations: Vec<DustRegistration>,
     /// Sum of `allow_fee_payment` across all Dust registrations, in SPECK.
     pub fee_allowed_from_registrations: u128,
+}
+
+impl DustActions {
+    /// Returns the number of Dust spends across all intents.
+    pub fn spend_count(&self) -> usize {
+        self.spends.len()
+    }
+
+    /// Returns the number of Dust registrations across all intents.
+    pub fn registration_count(&self) -> usize {
+        self.registrations.len()
+    }
+}
+
+/// A single Dust spend declared inside an intent's Dust actions.
+///
+/// A Dust spend consumes an existing Dust UTXO (identified by
+/// [`old_nullifier`](Self::old_nullifier)), offers [`v_fee`](Self::v_fee)
+/// toward transaction fees, and creates a replacement Dust UTXO (identified by
+/// [`new_commitment`](Self::new_commitment)) for any remaining Dust balance.
+/// The spend's zero-knowledge proof is omitted from the neutral description.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DustSpend {
+    /// Segment number of the intent holding this Dust spend.
+    pub segment: u16,
+    /// Creation timestamp declared on the enclosing intent's Dust actions, in
+    /// seconds since the Unix epoch. The ledger uses this timestamp to compute
+    /// Dust generation and decay when applying the spend.
+    pub ctime: u64,
+    /// Fee offered by this spend, in SPECK.
+    pub v_fee: u128,
+    /// Nullifier of the consumed Dust UTXO, encoded as a 32-byte little-endian
+    /// primary field element (`Fr`).
+    pub old_nullifier: [u8; 32],
+    /// Commitment of the newly created change Dust UTXO, encoded as a 32-byte
+    /// little-endian primary field element (`Fr`).
+    pub new_commitment: [u8; 32],
+}
+
+/// A single Dust registration or deregistration declared inside an intent's
+/// Dust actions.
+///
+/// A registration associates a Night user address with a Dust public key so
+/// Night held by that address generates Dust; setting
+/// [`dust_address`](Self::dust_address) to `None` deregisters the address.
+/// The registration's signature is omitted from the neutral description.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DustRegistration {
+    /// Segment number of the intent holding this Dust registration.
+    pub segment: u16,
+    /// Creation timestamp declared on the enclosing intent's Dust actions, in
+    /// seconds since the Unix epoch.
+    pub ctime: u64,
+    /// 32-byte Night user address derived from the registration's verifying
+    /// key (`night_key`).
+    pub night_address: [u8; 32],
+    /// Dust public key receiving generated Dust, encoded as a 32-byte
+    /// little-endian primary field element (`Fr`), or `None` for a
+    /// deregistration.
+    pub dust_address: Option<[u8; 32]>,
+    /// Maximum fee in SPECK allowed to be paid from unclaimed Dust generated
+    /// by this registration's backing Night.
+    pub allow_fee_payment: u128,
 }
 
 /// Converts raw entry point bytes into a string when they are valid UTF-8

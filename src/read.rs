@@ -15,13 +15,14 @@ use std::io;
 use midnight_base_crypto::hash::PersistentHashWriter;
 #[cfg(test)]
 use midnight_serialize::Tagged;
-use midnight_serialize::{tagged_deserialize, tagged_serialize};
+use midnight_serialize::{Serializable, tagged_deserialize, tagged_serialize};
 
 use super::coin_structure::coin::UserAddress;
 use super::ledger::structure::{
     ClaimKind as LedgerClaimKind, ClaimRewardsTransaction, ContractAction as LedgerAction,
-    ContractCall, ContractDeploy, ProofMarker, StandardTransaction,
-    Transaction as LedgerTransaction, UnshieldedOffer,
+    ContractCall, ContractDeploy, MaintenanceUpdate as LedgerMaintenanceUpdate, ProofMarker,
+    SingleUpdate, StandardTransaction, Transaction as LedgerTransaction,
+    TransactionIdentifier as LedgerTransactionIdentifier, UnshieldedOffer,
 };
 use super::onchain_runtime::ops::Op;
 use super::onchain_runtime::result_mode::ResultModeVerify;
@@ -30,15 +31,18 @@ use super::storage::DefaultDB;
 use super::storage::arena::{ArenaHash, Sp};
 use super::storage::db::DB;
 use super::storage::storage::Array;
-use super::transient_crypto::commitment::PureGeneratorPedersen;
+use super::transient_crypto::commitment::{Pedersen, PureGeneratorPedersen};
+use super::transient_crypto::curve::Fr;
 use super::transient_crypto::proofs::Proof;
-use super::zswap::Offer as LedgerShieldedOffer;
+use super::zswap::{CoinCiphertext, Offer as LedgerShieldedOffer};
 use super::{LEDGER_VERSION, LOGGED, Signature};
 use crate::events::{Log, Logged};
 use crate::model::entry_point_name;
 use crate::{
     ActionKind, Claim, ClaimKind, ContractAction, ContractEvent, ContractEvents, DustActions,
-    Limits, Part, ShieldedOffer, Transaction, TransactionKind, UnshieldedInput, UnshieldedOutput,
+    DustRegistration, DustSpend, Intent, Limits, MaintenanceUpdate, Part, ShieldedDelta,
+    ShieldedInput, ShieldedOffer, ShieldedOutput, ShieldedTransient, Transaction,
+    TransactionIdentifier, TransactionKind, UnshieldedInput, UnshieldedOutput,
 };
 
 /// A fully instantiated on-chain transaction for this ledger version.
@@ -68,11 +72,48 @@ pub(crate) fn read(mut bytes: &[u8], limits: Limits) -> Result<Transaction, Stri
     }
 
     let hash = transaction.transaction_hash().0.0;
+    let identifiers = transaction_identifiers(&transaction)?;
 
     match &transaction {
-        LedgerTransaction::Standard(standard) => standard_transaction(hash, standard, limits),
-        LedgerTransaction::ClaimRewards(claim) => Ok(claim_transaction(hash, claim, limits)),
+        LedgerTransaction::Standard(standard) => {
+            standard_transaction(hash, identifiers, standard, limits)
+        }
+        LedgerTransaction::ClaimRewards(claim) => {
+            Ok(claim_transaction(hash, identifiers, claim, limits))
+        }
     }
+}
+
+/// Converts every upstream identifier derived by `transaction.identifiers()`
+/// into its neutral [`TransactionIdentifier`] representation.
+fn transaction_identifiers(transaction: &Full) -> Result<Vec<TransactionIdentifier>, String> {
+    transaction
+        .identifiers()
+        .map(|id| match id {
+            LedgerTransactionIdentifier::Merged(pedersen) => {
+                pedersen_bytes(&pedersen).map(TransactionIdentifier::Merged)
+            }
+            LedgerTransactionIdentifier::Unique(hash) => Ok(TransactionIdentifier::Unique(hash.0)),
+        })
+        .collect()
+}
+
+/// Serializes an upstream `Pedersen` commitment to its 32-byte compressed
+/// curve point encoding.
+fn pedersen_bytes(pedersen: &Pedersen) -> Result<[u8; 32], String> {
+    let mut bytes = Vec::with_capacity(32);
+    Serializable::serialize(pedersen, &mut bytes).map_err(|error| error.to_string())?;
+    bytes
+        .try_into()
+        .map_err(|_| "unexpected Pedersen commitment byte length".to_string())
+}
+
+/// Converts a primary field element `Fr` into its 32-byte little-endian
+/// encoding.
+fn fr_bytes(fr: Fr) -> Result<[u8; 32], String> {
+    fr.as_le_bytes()
+        .try_into()
+        .map_err(|_| "unexpected Fr byte length".to_string())
 }
 
 /// Remaining item allowance while checking a transaction against `max_items`.
@@ -116,6 +157,12 @@ fn within_budget(standard: &Standard, max_items: usize) -> Result<(), String> {
     for (_, intent) in standard.intents() {
         budget.take(intent.actions.len())?;
 
+        for action in intent.actions.iter_deref() {
+            if let LedgerAction::Maintain(update) = action {
+                budget.take(update.updates.len())?;
+            }
+        }
+
         let offers = [
             &intent.guaranteed_unshielded_offer,
             &intent.fallible_unshielded_offer,
@@ -141,6 +188,7 @@ fn within_budget(standard: &Standard, max_items: usize) -> Result<(), String> {
         budget.take(offer.inputs.len())?;
         budget.take(offer.outputs.len())?;
         budget.take(offer.transient.len())?;
+        budget.take(offer.deltas.len())?;
     }
 
     Ok(())
@@ -153,6 +201,7 @@ fn count(items: usize) -> Result<u32, String> {
 
 fn claim_transaction(
     hash: [u8; 32],
+    identifiers: Vec<TransactionIdentifier>,
     claim: &ClaimRewardsTransaction<Signature, DefaultDB>,
     limits: Limits,
 ) -> Transaction {
@@ -170,6 +219,8 @@ fn claim_transaction(
             value: claim.value,
         }),
         ttl: None,
+        intents: vec![],
+        identifiers,
         contract_actions: vec![],
         unshielded_inputs: vec![],
         unshielded_outputs: vec![],
@@ -181,10 +232,12 @@ fn claim_transaction(
 
 fn standard_transaction(
     hash: [u8; 32],
+    identifiers: Vec<TransactionIdentifier>,
     standard: &Standard,
     limits: Limits,
 ) -> Result<Transaction, String> {
     let mut ttl: Option<u64> = None;
+    let mut read_intents = vec![];
     let mut actions = Actions::new(limits);
     let mut unshielded_inputs = vec![];
     let mut unshielded_outputs = vec![];
@@ -199,6 +252,20 @@ fn standard_transaction(
         let intent_ttl = intent.ttl.to_secs();
         ttl = Some(ttl.map_or(intent_ttl, |earliest| earliest.min(intent_ttl)));
 
+        // Read contract actions first so deployment and entry-point byte limits
+        // are enforced before erasing and hashing the intent.
+        for action in intent.actions.iter_deref() {
+            actions.push(segment, action)?;
+        }
+
+        let erased = intent.erase_proofs().erase_signatures();
+        let intent_hash = erased.intent_hash(segment).0.0;
+        read_intents.push(Intent {
+            segment,
+            hash: intent_hash,
+            ttl: intent_ttl,
+        });
+
         let offers = [
             (Part::Guaranteed, &intent.guaranteed_unshielded_offer),
             (Part::Fallible, &intent.fallible_unshielded_offer),
@@ -206,35 +273,38 @@ fn standard_transaction(
 
         for (part, offer) in offers {
             if let Some(offer) = offer {
+                let output_intent_hash = match part {
+                    Part::Guaranteed if !offer.outputs.is_empty() => erased.intent_hash(0).0.0,
+                    Part::Guaranteed => [0u8; 32],
+                    Part::Fallible => intent_hash,
+                };
                 unshielded(
                     segment,
                     part,
+                    output_intent_hash,
                     offer,
                     &mut unshielded_inputs,
                     &mut unshielded_outputs,
-                );
+                )?;
             }
         }
 
-        for action in intent.actions.iter_deref() {
-            actions.push(segment, action)?;
-        }
-
         if let Some(dust) = &intent.dust_actions {
-            dust_actions.spends = dust_actions
-                .spends
-                .checked_add(count(dust.spends.len())?)
-                .ok_or("its Dust spends are too many to count")?;
-            dust_actions.registrations = dust_actions
-                .registrations
-                .checked_add(count(dust.registrations.len())?)
-                .ok_or("its Dust registrations are too many to count")?;
+            let ctime = dust.ctime.to_secs();
 
             for spend in dust.spends.iter_deref() {
                 dust_actions.fee_offered_by_spends = dust_actions
                     .fee_offered_by_spends
                     .checked_add(spend.v_fee)
                     .ok_or("the fees its Dust spends offer add up past 2^128")?;
+
+                dust_actions.spends.push(DustSpend {
+                    segment,
+                    ctime,
+                    v_fee: spend.v_fee,
+                    old_nullifier: fr_bytes(spend.old_nullifier.0)?,
+                    new_commitment: fr_bytes(spend.new_commitment.0)?,
+                });
             }
 
             for registration in dust.registrations.iter_deref() {
@@ -242,6 +312,18 @@ fn standard_transaction(
                     .fee_allowed_from_registrations
                     .checked_add(registration.allow_fee_payment)
                     .ok_or("the fees its Dust registrations allow add up past 2^128")?;
+
+                dust_actions.registrations.push(DustRegistration {
+                    segment,
+                    ctime,
+                    night_address: UserAddress::from(registration.night_key.clone()).0.0,
+                    dust_address: registration
+                        .dust_address
+                        .as_ref()
+                        .map(|pk| fr_bytes(pk.0))
+                        .transpose()?,
+                    allow_fee_payment: registration.allow_fee_payment,
+                });
             }
         }
     }
@@ -270,6 +352,8 @@ fn standard_transaction(
         ledger_version: LEDGER_VERSION,
         kind: TransactionKind::Standard,
         ttl,
+        intents: read_intents,
+        identifiers,
         contract_actions: actions.read,
         unshielded_inputs,
         unshielded_outputs,
@@ -279,24 +363,86 @@ fn standard_transaction(
     })
 }
 
-/// Counts shielded coins touched by `offer` at `segment` and `part`.
+/// Reads the shielded coins and declared value deltas of `offer` at `segment`
+/// and `part`.
 fn shielded_offer(segment: u16, part: Part, offer: &CoinOffer) -> Result<ShieldedOffer, String> {
+    let inputs = offer
+        .inputs
+        .iter_deref()
+        .map(|input| ShieldedInput {
+            nullifier: input.nullifier.0.0,
+            contract: input.contract_address.as_ref().map(|addr| addr.0.0),
+        })
+        .collect();
+
+    let outputs = offer
+        .outputs
+        .iter_deref()
+        .map(|output| {
+            Ok(ShieldedOutput {
+                commitment: output.coin_com.0.0,
+                contract: output.contract_address.as_ref().map(|addr| addr.0.0),
+                ciphertext: output
+                    .ciphertext
+                    .as_ref()
+                    .map(|ct| ciphertext_bytes(ct))
+                    .transpose()?,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+
+    let transients = offer
+        .transient
+        .iter_deref()
+        .map(|transient| {
+            Ok(ShieldedTransient {
+                nullifier: transient.nullifier.0.0,
+                commitment: transient.coin_com.0.0,
+                contract: transient.contract_address.as_ref().map(|addr| addr.0.0),
+                ciphertext: transient
+                    .ciphertext
+                    .as_ref()
+                    .map(|ct| ciphertext_bytes(ct))
+                    .transpose()?,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+
+    let deltas = offer
+        .deltas
+        .iter_deref()
+        .map(|delta| ShieldedDelta {
+            token_type: delta.token_type.0.0,
+            value: delta.value,
+        })
+        .collect();
+
     Ok(ShieldedOffer {
         segment,
         part,
-        inputs: count(offer.inputs.len())?,
-        outputs: count(offer.outputs.len())?,
-        transients: count(offer.transient.len())?,
+        inputs,
+        outputs,
+        transients,
+        deltas,
     })
+}
+
+/// Serializes an upstream `CoinCiphertext` in the ledger's canonical tagged
+/// format.
+fn ciphertext_bytes(ct: &CoinCiphertext) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    tagged_serialize(ct, &mut bytes).map_err(|error| error.to_string())?;
+    Ok(bytes)
 }
 
 fn unshielded(
     segment: u16,
     part: Part,
+    output_intent_hash: [u8; 32],
     offer: &Offer,
     inputs: &mut Vec<UnshieldedInput>,
     outputs: &mut Vec<UnshieldedOutput>,
-) {
+) -> Result<(), String> {
     for spend in offer.inputs.iter_deref() {
         inputs.push(UnshieldedInput {
             segment,
@@ -309,15 +455,19 @@ fn unshielded(
         });
     }
 
-    for output in offer.outputs.iter_deref() {
+    for (output_no, output) in offer.outputs.iter_deref().enumerate() {
         outputs.push(UnshieldedOutput {
             segment,
             part,
             owner: output.owner.0.0,
             token_type: output.type_.0.0,
             value: output.value,
+            intent_hash: output_intent_hash,
+            output_no: count(output_no)?,
         });
     }
+
+    Ok(())
 }
 
 /// Accumulates contract actions while enforcing entry-point name and
@@ -354,16 +504,7 @@ impl Actions {
     ) -> Result<(), String> {
         let action = match action {
             LedgerAction::Call(call) => {
-                let name: &[u8] = call.entry_point.as_ref();
-                self.name_bytes_left =
-                    self.name_bytes_left
-                        .checked_sub(name.len())
-                        .ok_or_else(|| {
-                            format!(
-                                "its entry point names take more than {} bytes",
-                                self.max_name_bytes
-                            )
-                        })?;
+                let entry_point = self.take_entry_point_name(call.entry_point.as_ref())?;
 
                 let [guaranteed, fallible] = transcripts(call);
                 let parts = [
@@ -380,26 +521,39 @@ impl Actions {
                         .collect(),
                     kind: ActionKind::Call,
                     contract: call.address.0.0,
-                    entry_point: entry_point_name(name),
+                    entry_point,
                     unreadable_logs: Some(0),
+                    initial_state: None,
+                    maintenance_update: None,
                 }
             }
-            LedgerAction::Deploy(deploy) => ContractAction {
-                segment,
-                parts: vec![Part::Fallible],
-                kind: ActionKind::Deploy,
-                contract: self.address(deploy)?,
-                entry_point: None,
-                unreadable_logs: Some(0),
-            },
-            LedgerAction::Maintain(update) => ContractAction {
-                segment,
-                parts: vec![Part::Fallible],
-                kind: ActionKind::Maintain,
-                contract: update.address.0.0,
-                entry_point: None,
-                unreadable_logs: Some(0),
-            },
+            LedgerAction::Deploy(deploy) => {
+                let contract = self.address(deploy)?;
+                let initial_state = self.initial_state(deploy)?;
+                ContractAction {
+                    segment,
+                    parts: vec![Part::Fallible],
+                    kind: ActionKind::Deploy,
+                    contract,
+                    entry_point: None,
+                    unreadable_logs: Some(0),
+                    initial_state: Some(initial_state),
+                    maintenance_update: None,
+                }
+            }
+            LedgerAction::Maintain(update) => {
+                let maintenance_update = self.maintenance_update(update)?;
+                ContractAction {
+                    segment,
+                    parts: vec![Part::Fallible],
+                    kind: ActionKind::Maintain,
+                    contract: update.address.0.0,
+                    entry_point: None,
+                    unreadable_logs: Some(0),
+                    initial_state: None,
+                    maintenance_update: Some(maintenance_update),
+                }
+            }
         };
 
         self.read.push(action);
@@ -407,23 +561,88 @@ impl Actions {
         Ok(())
     }
 
+    /// Deducts `name.len()` from the entry-point name byte budget and converts
+    /// `name` into a string when it is valid UTF-8 without control characters.
+    fn take_entry_point_name(&mut self, name: &[u8]) -> Result<Option<String>, String> {
+        self.name_bytes_left = self
+            .name_bytes_left
+            .checked_sub(name.len())
+            .ok_or_else(|| {
+                format!(
+                    "its entry point names take more than {} bytes",
+                    self.max_name_bytes
+                )
+            })?;
+
+        Ok(entry_point_name(name))
+    }
+
+    /// Reads the verifier-key and authority changes declared in `update`.
+    fn maintenance_update(
+        &mut self,
+        update: &LedgerMaintenanceUpdate<DefaultDB>,
+    ) -> Result<MaintenanceUpdate, String> {
+        let mut replaces_authority = false;
+        let mut verifier_keys_inserted = vec![];
+        let mut verifier_keys_removed = vec![];
+
+        for single in update.updates.iter_deref() {
+            match single {
+                SingleUpdate::ReplaceAuthority(_) => replaces_authority = true,
+                SingleUpdate::VerifierKeyInsert(entry_point, _) => {
+                    verifier_keys_inserted.push(self.take_entry_point_name(entry_point.as_ref())?);
+                }
+                SingleUpdate::VerifierKeyRemove(entry_point, _) => {
+                    verifier_keys_removed.push(self.take_entry_point_name(entry_point.as_ref())?);
+                }
+                #[allow(unreachable_patterns)]
+                _ => {}
+            }
+        }
+
+        Ok(MaintenanceUpdate {
+            counter: update.counter,
+            replaces_authority,
+            verifier_keys_inserted,
+            verifier_keys_removed,
+        })
+    }
+
     /// Computes the deployed contract's address the same way the upstream
     /// ledger does (SHA-256 of the full tagged serialization of `deploy`),
     /// bounded by `hash_bytes_left`.
     fn address(&mut self, deploy: &ContractDeploy<DefaultDB>) -> Result<[u8; 32], String> {
-        let mut hasher = BoundedHasher {
-            hasher: PersistentHashWriter::new(),
+        let mut writer = BoundedWriter {
+            inner: PersistentHashWriter::new(),
             left: &mut self.hash_bytes_left,
         };
 
-        tagged_serialize(deploy, &mut hasher).map_err(|_| {
+        tagged_serialize(deploy, &mut writer).map_err(|_| {
             format!(
-                "its deployments take more than {} bytes to hash",
+                "its deployments take more than {} bytes to hash and serialize",
                 self.max_hashed_bytes
             )
         })?;
 
-        Ok(hasher.hasher.finalize().0)
+        Ok(writer.inner.finalize().0)
+    }
+
+    /// Serializes `deploy.initial_state` in the ledger's canonical tagged
+    /// format, sharing the deployment byte budget `hash_bytes_left`.
+    fn initial_state(&mut self, deploy: &ContractDeploy<DefaultDB>) -> Result<Vec<u8>, String> {
+        let mut writer = BoundedWriter {
+            inner: Vec::new(),
+            left: &mut self.hash_bytes_left,
+        };
+
+        tagged_serialize(&deploy.initial_state, &mut writer).map_err(|_| {
+            format!(
+                "its deployments take more than {} bytes to hash and serialize",
+                self.max_hashed_bytes
+            )
+        })?;
+
+        Ok(writer.inner)
     }
 }
 
@@ -580,24 +799,24 @@ fn logs(program: &Program) -> impl Iterator<Item = Option<(Key, Value)>> + '_ {
     })
 }
 
-/// Hashes written bytes up to `left` bytes, failing with an I/O error if more
-/// bytes are written.
-struct BoundedHasher<'a> {
-    hasher: PersistentHashWriter,
+/// Writes bytes to `inner` up to `left` bytes, failing with an I/O error if
+/// more bytes are written.
+struct BoundedWriter<'a, W> {
+    inner: W,
     left: &'a mut usize,
 }
 
-impl io::Write for BoundedHasher<'_> {
+impl<W: io::Write> io::Write for BoundedWriter<'_, W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         *self.left = self
             .left
             .checked_sub(bytes.len())
-            .ok_or_else(|| io::Error::other("too many bytes to hash"))?;
+            .ok_or_else(|| io::Error::other("too many bytes written for deployments"))?;
 
-        io::Write::write(&mut self.hasher, bytes)
+        self.inner.write(bytes)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        Ok(())
+        self.inner.flush()
     }
 }

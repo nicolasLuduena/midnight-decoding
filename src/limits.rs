@@ -6,19 +6,19 @@ pub const DEFAULT_MAX_TRANSACTION_SIZE: usize = 4 << 20;
 
 /// Default maximum total items in a single transaction: 10,000.
 ///
-/// Counts intents, contract actions, unshielded inputs and outputs, shielded
-/// offers and the shielded coins inside them, and Dust spends and
-/// registrations. Under initial Ledger 8 and Ledger 9 block limits, no valid
-/// block can hold a transaction near this count.
+/// Counts intents, contract actions, maintenance sub-updates, unshielded
+/// inputs and outputs, shielded offers and their coins and deltas, and Dust
+/// spends and registrations. Under initial Ledger 8 and Ledger 9 block limits,
+/// no valid block can hold a transaction near this count.
 pub const DEFAULT_MAX_ITEMS: usize = 10_000;
 
-/// Default maximum bytes hashed when computing deployed contract addresses in
-/// a single transaction: 4 MiB.
+/// Default maximum bytes written for contract deployments in a single
+/// transaction: 4 MiB.
 ///
-/// A deployment's address is the hash of the full tagged serialization of the
-/// deployment, including its initial state. Deployments that share state store
-/// it once in the transaction but each hashes it in full, so this cap bounds
-/// total hashing work.
+/// Covers both hashing each deployment's full tagged serialization to compute
+/// its contract address and serializing its initial state. Deployments that
+/// share state store it once in the transaction but each writes it in full, so
+/// this cap bounds total deployment work and output size.
 pub const DEFAULT_MAX_HASHED_BYTES: usize = DEFAULT_MAX_TRANSACTION_SIZE;
 
 /// Default maximum transcript operations walked across all contract calls in a
@@ -50,11 +50,13 @@ pub struct Limits {
     /// Also bounds the total bytes of contract entry point names copied across
     /// calls and referenced across contract events.
     pub max_transaction_size: usize,
-    /// Maximum total items across intents, contract actions, unshielded coins,
-    /// shielded offers and their coins, and Dust actions.
+    /// Maximum total items across intents, contract actions, maintenance
+    /// sub-updates, unshielded coins, shielded offers and their coins and
+    /// deltas, and Dust actions.
     pub max_items: usize,
-    /// Maximum total bytes hashed when computing addresses of deployed
-    /// contracts in one transaction.
+    /// Maximum total bytes hashed and serialized across contract deployments
+    /// in one transaction (for computing deployment addresses and serializing
+    /// initial contract state).
     pub max_hashed_bytes: usize,
     /// Maximum total transcript operations walked across all contract calls to
     /// extract contract events. Exceeding this leaves events unread with a
