@@ -1,6 +1,6 @@
 //! Serialization tag parsing and lookup table.
 
-use crate::{LedgerVersion, PayloadKind};
+use crate::{Error, LedgerVersion, PayloadKind};
 
 /// Maximum number of bytes after `midnight:` within which the closing `:`
 /// must appear.
@@ -64,6 +64,80 @@ pub(crate) fn lookup(tag: &str) -> PayloadKind {
         .iter()
         .find(|entry| entry.tag == tag)
         .map_or(PayloadKind::Unknown, |entry| entry.kind)
+}
+
+/// What kind (and optionally ledger version) of payload a decoder expects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExpectedPayload {
+    /// Any supported user transaction.
+    AnyTransaction,
+    /// Any supported system transaction.
+    AnySystemTransaction,
+    /// One specific payload kind and ledger version (used by typed decoders).
+    #[cfg_attr(not(any(feature = "ledger-8", feature = "ledger-9")), allow(dead_code))]
+    Exact(PayloadKind),
+}
+
+/// Checks `bytes` against `max_size`, splits its `midnight:<tag>:` prefix,
+/// looks up the full tag, and verifies that it matches `expected`.
+///
+/// Returns the matched [`LedgerVersion`], or a consistent [`Error`]
+/// (`TooLarge`, `NotTagged`, `UnsupportedVersion`, or `Malformed` naming the
+/// expected and actual kinds and the tag).
+pub(crate) fn check_header(
+    bytes: &[u8],
+    max_size: usize,
+    expected: ExpectedPayload,
+) -> Result<LedgerVersion, Error> {
+    if bytes.len() > max_size {
+        return Err(Error::TooLarge {
+            size: bytes.len(),
+            limit: max_size,
+        });
+    }
+
+    let tag = split_tag(bytes).ok_or(Error::NotTagged)?;
+    let actual = lookup(tag);
+
+    match (expected, actual) {
+        (ExpectedPayload::AnyTransaction, PayloadKind::Transaction(version))
+        | (ExpectedPayload::AnySystemTransaction, PayloadKind::SystemTransaction(version)) => {
+            Ok(version)
+        }
+        (ExpectedPayload::Exact(exp), act) if exp == act => match act {
+            PayloadKind::Transaction(version) | PayloadKind::SystemTransaction(version) => {
+                Ok(version)
+            }
+            PayloadKind::Unknown => Err(Error::UnsupportedVersion(tag.to_string())),
+        },
+        (_, PayloadKind::Unknown) => Err(Error::UnsupportedVersion(tag.to_string())),
+        _ => {
+            let with_version = matches!(expected, ExpectedPayload::Exact(_));
+            Err(Error::Malformed(format!(
+                "expected {}, got {} tagged `{tag}`",
+                describe_expected(expected),
+                describe_kind(actual, with_version),
+            )))
+        }
+    }
+}
+
+fn describe_expected(expected: ExpectedPayload) -> String {
+    match expected {
+        ExpectedPayload::AnyTransaction => "a transaction".into(),
+        ExpectedPayload::AnySystemTransaction => "a system transaction".into(),
+        ExpectedPayload::Exact(kind) => describe_kind(kind, true),
+    }
+}
+
+fn describe_kind(kind: PayloadKind, with_version: bool) -> String {
+    match (kind, with_version) {
+        (PayloadKind::Transaction(v), true) => format!("a {v} transaction"),
+        (PayloadKind::Transaction(_), false) => "a transaction".into(),
+        (PayloadKind::SystemTransaction(v), true) => format!("a {v} system transaction"),
+        (PayloadKind::SystemTransaction(_), false) => "a system transaction".into(),
+        (PayloadKind::Unknown, _) => "an unknown payload".into(),
+    }
 }
 
 #[cfg(all(test, feature = "ledger-8"))]

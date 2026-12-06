@@ -56,36 +56,8 @@ fn decode_inner<T: Send>(
     stack: usize,
     decode: impl FnOnce(&[u8]) -> Result<T, String> + Send,
 ) -> Result<T, Error> {
-    if bytes.len() > max_size {
-        return Err(Error::TooLarge {
-            size: bytes.len(),
-            limit: max_size,
-        });
-    }
-
-    let tag = tags::split_tag(bytes).ok_or(Error::NotTagged)?;
-    let actual = tags::lookup(tag);
-
-    if actual == expected {
-        return contained::run_contained(stack, || decode(bytes));
-    }
-
-    match actual {
-        PayloadKind::Unknown => Err(Error::UnsupportedVersion(tag.to_string())),
-        other => Err(Error::Malformed(format!(
-            "expected {}, got {} tagged `{tag}`",
-            describe_payload(expected),
-            describe_payload(other),
-        ))),
-    }
-}
-
-fn describe_payload(kind: PayloadKind) -> String {
-    match kind {
-        PayloadKind::Transaction(version) => format!("a {version} transaction"),
-        PayloadKind::SystemTransaction(version) => format!("a {version} system transaction"),
-        PayloadKind::Unknown => "an unknown payload".into(),
-    }
+    tags::check_header(bytes, max_size, tags::ExpectedPayload::Exact(expected))?;
+    contained::run_contained(stack, || decode(bytes))
 }
 
 /// Typed access to Midnight Ledger 8 upstream types and crates.

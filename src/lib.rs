@@ -293,17 +293,12 @@ pub fn read_transaction(bytes: &[u8]) -> Result<Transaction, Error> {
 /// See [`read_transaction`] for details on dispatch, thread containment, and
 /// error variants.
 pub fn read_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Transaction, Error> {
-    if bytes.len() > limits.max_transaction_size {
-        return Err(Error::TooLarge {
-            size: bytes.len(),
-            limit: limits.max_transaction_size,
-        });
-    }
-
-    let tag = tags::split_tag(bytes).ok_or(Error::NotTagged)?;
-
-    match tags::lookup(tag) {
-        PayloadKind::Transaction(LedgerVersion::V8) => {
+    match tags::check_header(
+        bytes,
+        limits.max_transaction_size,
+        tags::ExpectedPayload::AnyTransaction,
+    )? {
+        LedgerVersion::V8 => {
             #[cfg(feature = "ledger-8")]
             {
                 contained::run_contained(contained::READER_STACK, || v8::read(bytes, limits))
@@ -313,7 +308,7 @@ pub fn read_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tran
                 Err(Error::VersionNotCompiledIn(LedgerVersion::V8))
             }
         }
-        PayloadKind::Transaction(LedgerVersion::V9) => {
+        LedgerVersion::V9 => {
             #[cfg(feature = "ledger-9")]
             {
                 contained::run_contained(contained::READER_STACK, || v9::read(bytes, limits))
@@ -323,10 +318,6 @@ pub fn read_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tran
                 Err(Error::VersionNotCompiledIn(LedgerVersion::V9))
             }
         }
-        PayloadKind::SystemTransaction(_) => Err(Error::Malformed(format!(
-            "expected a transaction, got a system transaction tagged `{tag}`"
-        ))),
-        PayloadKind::Unknown => Err(Error::UnsupportedVersion(tag.to_string())),
     }
 }
 
@@ -379,17 +370,12 @@ pub fn read_system_transaction_with_limits(
     bytes: &[u8],
     limits: Limits,
 ) -> Result<SystemTransaction, Error> {
-    if bytes.len() > limits.max_transaction_size {
-        return Err(Error::TooLarge {
-            size: bytes.len(),
-            limit: limits.max_transaction_size,
-        });
-    }
-
-    let tag = tags::split_tag(bytes).ok_or(Error::NotTagged)?;
-
-    match tags::lookup(tag) {
-        PayloadKind::SystemTransaction(LedgerVersion::V8) => {
+    match tags::check_header(
+        bytes,
+        limits.max_transaction_size,
+        tags::ExpectedPayload::AnySystemTransaction,
+    )? {
+        LedgerVersion::V8 => {
             #[cfg(feature = "ledger-8")]
             {
                 contained::run_contained(contained::READER_STACK, || {
@@ -401,7 +387,7 @@ pub fn read_system_transaction_with_limits(
                 Err(Error::VersionNotCompiledIn(LedgerVersion::V8))
             }
         }
-        PayloadKind::SystemTransaction(LedgerVersion::V9) => {
+        LedgerVersion::V9 => {
             #[cfg(feature = "ledger-9")]
             {
                 contained::run_contained(contained::READER_STACK, || {
@@ -413,9 +399,5 @@ pub fn read_system_transaction_with_limits(
                 Err(Error::VersionNotCompiledIn(LedgerVersion::V9))
             }
         }
-        PayloadKind::Transaction(_) => Err(Error::Malformed(format!(
-            "expected a system transaction, got a transaction tagged `{tag}`"
-        ))),
-        PayloadKind::Unknown => Err(Error::UnsupportedVersion(tag.to_string())),
     }
 }
