@@ -8,9 +8,15 @@
 
 use std::fmt;
 
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroize;
 
-use crate::{Error, LedgerVersion, Transaction, contained};
+use crate::{Error, LedgerVersion, Transaction};
+
+#[cfg(feature = "ledger-8")]
+mod v8;
+
+#[cfg(feature = "ledger-9")]
+mod v9;
 
 /// Whether a decrypted shielded coin came from an offer's outputs or its
 /// transients.
@@ -89,25 +95,15 @@ impl ViewingKey {
     /// ```
     pub fn from_bytes(mut bytes: [u8; 32]) -> Result<Self, Error> {
         #[cfg(feature = "ledger-8")]
-        {
-            use midnight_transient_crypto_v8::encryption::SecretKey;
-            let valid = Option::<SecretKey>::from(SecretKey::from_repr(&bytes));
-            let Some(mut key) = valid else {
-                bytes.zeroize();
-                return Err(Error::InvalidViewingKey);
-            };
-            key.zeroize();
+        if let Err(err) = v8::validate_key(&bytes) {
+            bytes.zeroize();
+            return Err(err);
         }
 
         #[cfg(feature = "ledger-9")]
-        {
-            use midnight_transient_crypto::encryption::SecretKey;
-            let valid = Option::<SecretKey>::from(SecretKey::from_repr(&bytes));
-            let Some(mut key) = valid else {
-                bytes.zeroize();
-                return Err(Error::InvalidViewingKey);
-            };
-            key.zeroize();
+        if let Err(err) = v9::validate_key(&bytes) {
+            bytes.zeroize();
+            return Err(err);
         }
 
         Ok(Self { bytes })
@@ -117,11 +113,20 @@ impl ViewingKey {
     /// ciphertext this viewing key can decrypt.
     ///
     /// Dispatches to the upstream crates of [`Transaction::ledger_version`].
+    /// Decryption runs inline on the caller's thread (each `CoinCiphertext` has
+    /// a small fixed-size layout, so no dedicated 64 MiB stack thread is
+    /// spawned), with each coin's deserialization and decryption guarded
+    /// separately against upstream panics.
+    ///
     /// Coins without a ciphertext (`None`) and ciphertexts that fail to
-    /// deserialize are skipped rather than treated as errors. Matched coins
-    /// are returned in offer order (`transaction.shielded_offers`), with each
-    /// offer's outputs in index order followed by its transients in index
-    /// order.
+    /// deserialize are skipped rather than treated as errors. If an upstream
+    /// ledger crate panics while deserializing or decrypting a ciphertext,
+    /// matching stops and returns [`Error::LedgerFailed`] rather than silently
+    /// skipping the coin or returning a partial result.
+    ///
+    /// Matched coins are returned in offer order
+    /// (`transaction.shielded_offers`), with each offer's outputs in index
+    /// order followed by its transients in index order.
     ///
     /// # Errors
     ///
@@ -158,7 +163,7 @@ impl ViewingKey {
             LedgerVersion::V8 => {
                 #[cfg(feature = "ledger-8")]
                 {
-                    match_v8(&self.bytes, transaction)
+                    v8::match_transaction(&self.bytes, transaction)
                 }
                 #[cfg(not(feature = "ledger-8"))]
                 {
@@ -168,7 +173,7 @@ impl ViewingKey {
             LedgerVersion::V9 => {
                 #[cfg(feature = "ledger-9")]
                 {
-                    match_v9(&self.bytes, transaction)
+                    v9::match_transaction(&self.bytes, transaction)
                 }
                 #[cfg(not(feature = "ledger-9"))]
                 {
@@ -252,60 +257,6 @@ fn match_offers(
     Ok(matched)
 }
 
-#[cfg(feature = "ledger-8")]
-fn match_v8(key_bytes: &[u8; 32], transaction: &Transaction) -> Result<Vec<DecryptedCoin>, Error> {
-    use midnight_coin_structure_v8::coin::Info as CoinInfo;
-    use midnight_serialize::tagged_deserialize;
-    use midnight_transient_crypto_v8::encryption::SecretKey;
-    use midnight_zswap_v8::CoinCiphertext;
-
-    let secret_key = Zeroizing::new(
-        Option::<SecretKey>::from(SecretKey::from_repr(key_bytes))
-            .ok_or(Error::InvalidViewingKey)?,
-    );
-
-    match_offers(transaction, |mut bytes| {
-        contained::catch_panic(|| {
-            let Ok(ciphertext) = tagged_deserialize::<CoinCiphertext>(&mut bytes) else {
-                return None;
-            };
-            let info: CoinInfo = secret_key.decrypt(&ciphertext.into())?;
-            Some(CoinFields {
-                value: info.value,
-                token_type: info.type_.0.0,
-                nonce: info.nonce.0.0,
-            })
-        })
-    })
-}
-
-#[cfg(feature = "ledger-9")]
-fn match_v9(key_bytes: &[u8; 32], transaction: &Transaction) -> Result<Vec<DecryptedCoin>, Error> {
-    use midnight_coin_structure::coin::Info as CoinInfo;
-    use midnight_serialize::tagged_deserialize;
-    use midnight_transient_crypto::encryption::SecretKey;
-    use midnight_zswap::CoinCiphertext;
-
-    let secret_key = Zeroizing::new(
-        Option::<SecretKey>::from(SecretKey::from_repr(key_bytes))
-            .ok_or(Error::InvalidViewingKey)?,
-    );
-
-    match_offers(transaction, |mut bytes| {
-        contained::catch_panic(|| {
-            let Ok(ciphertext) = tagged_deserialize::<CoinCiphertext>(&mut bytes) else {
-                return None;
-            };
-            let info: CoinInfo = secret_key.decrypt(&ciphertext.into())?;
-            Some(CoinFields {
-                value: info.value,
-                token_type: info.type_.0.0,
-                nonce: info.nonce.0.0,
-            })
-        })
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use std::mem::ManuallyDrop;
@@ -374,5 +325,75 @@ mod tests {
         let mut max_valid = modulus;
         max_valid[0] -= 1;
         assert!(ViewingKey::from_bytes(max_valid).is_ok());
+    }
+
+    #[test]
+    fn match_offers_guards_each_coin_and_returns_ledger_failed_on_panic() {
+        use crate::{
+            ContractEvents, DustActions, Part, ShieldedOffer, ShieldedOutput, ShieldedTransient,
+            TransactionKind, contained,
+        };
+
+        let tx = Transaction {
+            hash: [0; 32],
+            ledger_version: LedgerVersion::V9,
+            kind: TransactionKind::Standard,
+            ttl: None,
+            intents: vec![],
+            identifiers: vec![],
+            contract_actions: vec![],
+            unshielded_inputs: vec![],
+            unshielded_outputs: vec![],
+            shielded_offers: vec![ShieldedOffer {
+                segment: 0,
+                part: Part::Guaranteed,
+                inputs: vec![],
+                outputs: vec![
+                    ShieldedOutput {
+                        commitment: [1; 32],
+                        contract: None,
+                        ciphertext: Some(vec![1]),
+                    },
+                    ShieldedOutput {
+                        commitment: [2; 32],
+                        contract: None,
+                        ciphertext: Some(vec![2]),
+                    },
+                ],
+                transients: vec![ShieldedTransient {
+                    nullifier: [3; 32],
+                    commitment: [4; 32],
+                    contract: None,
+                    ciphertext: Some(vec![3]),
+                }],
+                deltas: vec![],
+            }],
+            dust_actions: DustActions::default(),
+            contract_events: ContractEvents::Untyped,
+        };
+
+        let mut seen = Vec::new();
+        let err = match_offers(&tx, |bytes| {
+            seen.push(bytes[0]);
+            contained::catch_panic(|| {
+                if bytes == [2] {
+                    panic!("decrypt boom on second coin");
+                }
+                Some(CoinFields {
+                    value: u128::from(bytes[0]),
+                    token_type: [0; 32],
+                    nonce: [0; 32],
+                })
+            })
+        })
+        .unwrap_err();
+
+        assert_eq!(
+            err,
+            Error::LedgerFailed("it panicked: decrypt boom on second coin".into())
+        );
+        assert!(!err.is_retryable());
+        // Stopped at the panicking coin rather than continuing with partial results.
+        assert_eq!(seen, vec![1, 2]);
     }
 }
