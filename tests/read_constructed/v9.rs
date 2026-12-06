@@ -61,6 +61,13 @@ fn key() -> SignatureVerifyingKey {
     SignatureVerifyingKey::Schnorr(SigningKey::from_bytes(&[1; 32]).unwrap().verifying_key())
 }
 
+/// Stand-in versioned verifier key for constructed maintenance updates.
+fn dummy_verifier_key() -> ledger::structure::ContractOperationVersionedVerifierKey {
+    use midnight_serialize::Deserializable;
+    let vk = transient_crypto::proofs::VerifierKey::deserialize(&mut &[0u8][..], 0).unwrap();
+    ledger::structure::ContractOperationVersionedVerifierKey::V4(vk)
+}
+
 // Shared test body compiled once per ledger version.
 #[allow(clippy::duplicate_mod)]
 #[path = "shared.rs"]

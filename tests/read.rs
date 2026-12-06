@@ -10,7 +10,9 @@ use midnight_decoding::{
 #[cfg(feature = "ledger-8")]
 use midnight_decoding::ContractAction;
 #[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
-use midnight_decoding::{ActionKind, ContractEvents, DustActions, Part, TransactionKind, inspect};
+use midnight_decoding::{
+    ActionKind, ContractEvents, Part, TransactionIdentifier, TransactionKind, inspect,
+};
 #[cfg(feature = "ledger-9")]
 use midnight_decoding::{ContractEvent, EventType};
 
@@ -244,16 +246,23 @@ mod ledger_9 {
     fn a_real_ledger_9_transaction_says_what_its_dust_spends_offer_and_when_it_expires() {
         let tx = read_transaction(&preprod_ledger_9_transaction()).unwrap();
 
-        assert_eq!(
-            tx.dust_actions,
-            DustActions {
-                spends: 1,
-                fee_offered_by_spends: 994745061203658,
-                registrations: 0,
-                fee_allowed_from_registrations: 0,
-            }
-        );
+        assert_eq!(tx.dust_actions.spend_count(), 1);
+        assert_eq!(tx.dust_actions.fee_offered_by_spends, 994745061203658);
+        assert_eq!(tx.dust_actions.registration_count(), 0);
+        assert_eq!(tx.dust_actions.fee_allowed_from_registrations, 0);
+        assert_eq!(tx.dust_actions.spends[0].segment, 1);
+        assert_eq!(tx.dust_actions.spends[0].v_fee, 994745061203658);
         assert_eq!(tx.ttl, Some(1794422618));
+        assert_eq!(
+            tx.intents.iter().map(|i| i.segment).collect::<Vec<_>>(),
+            [1, 59864]
+        );
+        assert_eq!(tx.identifiers.len(), 2);
+        assert!(
+            tx.identifiers
+                .iter()
+                .all(|id| matches!(id, TransactionIdentifier::Merged(_)))
+        );
     }
 
     #[test]
@@ -475,6 +484,8 @@ mod ledger_8 {
                 .unwrap(),
                 entry_point: Some("attest".into()),
                 unreadable_logs: None,
+                initial_state: None,
+                maintenance_update: None,
             }]
         );
     }
@@ -483,16 +494,23 @@ mod ledger_8 {
     fn a_real_ledger_8_transaction_says_what_its_dust_spend_offers_and_when_it_expires() {
         let tx = read_transaction(&preprod_ledger_8_transaction()).unwrap();
 
-        assert_eq!(
-            tx.dust_actions,
-            DustActions {
-                spends: 1,
-                fee_offered_by_spends: 300000000000001,
-                registrations: 0,
-                fee_allowed_from_registrations: 0,
-            }
-        );
+        assert_eq!(tx.dust_actions.spend_count(), 1);
+        assert_eq!(tx.dust_actions.fee_offered_by_spends, 300000000000001);
+        assert_eq!(tx.dust_actions.registration_count(), 0);
+        assert_eq!(tx.dust_actions.fee_allowed_from_registrations, 0);
+        assert_eq!(tx.dust_actions.spends[0].segment, 42116);
+        assert_eq!(tx.dust_actions.spends[0].v_fee, 300000000000001);
         assert_eq!(tx.ttl, Some(1794226682));
+        assert_eq!(
+            tx.intents.iter().map(|i| i.segment).collect::<Vec<_>>(),
+            [38404, 42116]
+        );
+        assert_eq!(tx.identifiers.len(), 2);
+        assert!(
+            tx.identifiers
+                .iter()
+                .all(|id| matches!(id, TransactionIdentifier::Merged(_)))
+        );
         assert_eq!(tx.unshielded_inputs, []);
         assert_eq!(tx.unshielded_outputs, []);
         assert_eq!(tx.shielded_offers, []);
