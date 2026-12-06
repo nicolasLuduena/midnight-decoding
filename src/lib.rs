@@ -18,12 +18,14 @@ use std::fmt;
 
 use sha2::{Digest, Sha256};
 
-#[cfg(any(feature = "ledger-9", test))]
+#[cfg(any(feature = "ledger-8", feature = "ledger-9", test))]
 mod contained;
 mod events;
 mod limits;
 mod model;
 mod tags;
+#[cfg(feature = "ledger-8")]
+mod v8;
 #[cfg(feature = "ledger-9")]
 mod v9;
 
@@ -266,6 +268,16 @@ pub fn read_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tran
     let tag = tags::split_tag(bytes).ok_or(Error::NotTagged)?;
 
     match tags::lookup(tag) {
+        PayloadKind::Transaction(LedgerVersion::V8) => {
+            #[cfg(feature = "ledger-8")]
+            {
+                contained::run_contained(contained::READER_STACK, || v8::read(bytes, limits))
+            }
+            #[cfg(not(feature = "ledger-8"))]
+            {
+                Err(Error::VersionNotCompiledIn(LedgerVersion::V8))
+            }
+        }
         PayloadKind::Transaction(LedgerVersion::V9) => {
             #[cfg(feature = "ledger-9")]
             {
@@ -276,7 +288,6 @@ pub fn read_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tran
                 Err(Error::VersionNotCompiledIn(LedgerVersion::V9))
             }
         }
-        PayloadKind::Transaction(version) => Err(Error::VersionNotCompiledIn(version)),
         PayloadKind::SystemTransaction(_) => Err(Error::Malformed(format!(
             "expected a transaction, got a system transaction tagged `{tag}`"
         ))),

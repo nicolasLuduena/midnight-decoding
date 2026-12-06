@@ -206,7 +206,7 @@ pub struct DustActions {
 
 /// Converts raw entry point bytes into a string when they are valid UTF-8
 /// without control characters.
-#[cfg(any(feature = "ledger-9", test))]
+#[cfg(any(feature = "ledger-8", feature = "ledger-9", test))]
 pub(crate) fn entry_point_name(bytes: &[u8]) -> Option<String> {
     std::str::from_utf8(bytes)
         .ok()

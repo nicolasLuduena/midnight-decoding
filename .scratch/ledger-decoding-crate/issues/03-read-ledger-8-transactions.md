@@ -4,14 +4,14 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The `ledger-8` feature exists with the exact pins Oura uses for Ledger 8; both ledger features are on by default
-- [ ] The real Ledger 8 preprod transaction reads to hash `ab764653...faf9`, ledger version 8, its `attest` call with its contract, its one Dust spend and its time to live, and reports its events as untyped
-- [ ] Ledger versions whose upstream types share names and shape are read by one shared body compiled once per version; nothing in the Ledger 9 reader is copied by hand for Ledger 8
-- [ ] The constructed-transaction tests run for both ledger versions from one shared test body
-- [ ] A Ledger 8 list of shared copies past the item limit is refused from the bytes, before the upstream crates walk it
-- [ ] A Ledger 8 transaction read by a build with only `ledger-9` gives "version not compiled in", and the reverse
-- [ ] The tag-table check covers the Ledger 8 rows
-- [ ] CI tests all four feature sets: none, `ledger-8`, `ledger-9`, both
-- [ ] The README support table covers both versions with their pins, and holds the checklist for adding a ledger version
+- [x] The `ledger-8` feature exists with the exact pins Oura uses for Ledger 8; both ledger features are on by default
+- [x] The real Ledger 8 preprod transaction reads to hash `ab764653...faf9`, ledger version 8, its `attest` call with its contract, its one Dust spend and its time to live, and reports its events as untyped
+- [x] Ledger versions whose upstream types share names and shape are read by one shared body compiled once per version; nothing in the Ledger 9 reader is copied by hand for Ledger 8
+- [x] The constructed-transaction tests run for both ledger versions from one shared test body
+- [x] A Ledger 8 list of shared copies past the item limit is refused from the bytes, before the upstream crates walk it
+- [x] A Ledger 8 transaction read by a build with only `ledger-9` gives "version not compiled in", and the reverse
+- [x] The tag-table check covers the Ledger 8 rows
+- [x] CI tests all four feature sets: none, `ledger-8`, `ledger-9`, both
+- [x] The README support table covers both versions with their pins, and holds the checklist for adding a ledger version

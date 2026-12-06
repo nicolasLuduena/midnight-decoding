@@ -7,11 +7,12 @@ use midnight_decoding::{
     read_transaction_with_limits,
 };
 
+#[cfg(feature = "ledger-8")]
+use midnight_decoding::ContractAction;
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+use midnight_decoding::{ActionKind, ContractEvents, DustActions, Part, TransactionKind, inspect};
 #[cfg(feature = "ledger-9")]
-use midnight_decoding::{
-    ActionKind, ContractEvent, ContractEvents, DustActions, EventType, Part, TransactionKind,
-    inspect,
-};
+use midnight_decoding::{ContractEvent, EventType};
 
 const LEDGER_8_TAG: &str = "midnight:transaction[v9](signature[v1],proof,pedersen-schnorr[v1]):";
 const LEDGER_9_TAG: &str = "midnight:transaction[v12](signature[v2],proof,pedersen-schnorr[v1]):";
@@ -104,16 +105,22 @@ fn a_tag_that_differs_from_ledger_9_s_after_the_version_is_not_supported() {
 
 #[test]
 fn system_transaction_tag_is_refused_by_transaction_reader() {
-    let err = read_transaction(b"midnight:system-transaction[v9]:\x01\x02").unwrap_err();
-    assert!(
-        matches!(&err, Error::Malformed(reason) if reason.contains("system transaction")),
-        "{err:?}"
-    );
-    assert_no_tool_name(&err);
+    for bytes in [
+        &b"midnight:system-transaction[v6]:\x01\x02"[..],
+        b"midnight:system-transaction[v9]:\x01\x02",
+    ] {
+        let err = read_transaction(bytes).unwrap_err();
+        assert!(
+            matches!(&err, Error::Malformed(reason) if reason.contains("system transaction")),
+            "{err:?}"
+        );
+        assert_no_tool_name(&err);
+    }
 }
 
+#[cfg(not(feature = "ledger-8"))]
 #[test]
-fn ledger_8_transaction_returns_version_not_compiled_in() {
+fn ledger_8_transaction_without_feature_returns_version_not_compiled_in() {
     let err = read_transaction(&preprod_ledger_8_transaction()).unwrap_err();
     assert_eq!(err, Error::VersionNotCompiledIn(LedgerVersion::V8));
     assert!(err.to_string().contains("Ledger 8"), "{err}");
@@ -135,24 +142,29 @@ fn ledger_9_transaction_without_feature_returns_version_not_compiled_in() {
 
 #[test]
 fn a_transaction_larger_than_the_default_cap_is_not_read() {
-    let mut bytes = preprod_ledger_9_transaction();
-    bytes.resize(DEFAULT_MAX_TRANSACTION_SIZE + 1, 0);
+    for (mut bytes, tag) in [
+        (preprod_ledger_8_transaction(), LEDGER_8_TAG),
+        (preprod_ledger_9_transaction(), LEDGER_9_TAG),
+    ] {
+        bytes.resize(DEFAULT_MAX_TRANSACTION_SIZE + 1, 0);
 
-    let err = read_transaction(&bytes).unwrap_err();
-    assert_eq!(
-        err,
-        Error::TooLarge {
-            size: DEFAULT_MAX_TRANSACTION_SIZE + 1,
-            limit: DEFAULT_MAX_TRANSACTION_SIZE,
-        }
-    );
-    assert!(
-        err.to_string()
-            .contains(&DEFAULT_MAX_TRANSACTION_SIZE.to_string()),
-        "{err}"
-    );
-    assert!(!err.is_retryable());
-    assert_no_tool_name(&err);
+        let err = read_transaction(&bytes).unwrap_err();
+        assert_eq!(
+            err,
+            Error::TooLarge {
+                size: DEFAULT_MAX_TRANSACTION_SIZE + 1,
+                limit: DEFAULT_MAX_TRANSACTION_SIZE,
+            },
+            "{tag}"
+        );
+        assert!(
+            err.to_string()
+                .contains(&DEFAULT_MAX_TRANSACTION_SIZE.to_string()),
+            "{err}"
+        );
+        assert!(!err.is_retryable());
+        assert_no_tool_name(&err);
+    }
 }
 
 #[test]
@@ -424,4 +436,201 @@ mod ledger_9 {
         assert_eq!(refused_logged.contract_actions.len(), 2);
         assert_eq!(refused_logged.unreadable_logs(), None);
     }
+}
+
+#[cfg(feature = "ledger-8")]
+mod ledger_8 {
+    use super::*;
+
+    #[test]
+    fn a_real_ledger_8_transaction_reads_to_its_hash() {
+        let bytes = preprod_ledger_8_transaction();
+        let tx = read_transaction(&bytes).unwrap();
+
+        assert_eq!(
+            hex::encode(tx.hash),
+            "ab764653a595a0c67ada025c9cb89d1759bd111f0a5d717cb0aa69c56beafaf9"
+        );
+        assert_eq!(tx.hash, inspect(&bytes).unwrap().hash);
+        assert_eq!(tx.ledger_version, LedgerVersion::V8);
+        assert_eq!(tx.ledger_version.as_u32(), 8);
+        assert_eq!(tx.kind, TransactionKind::Standard);
+    }
+
+    #[test]
+    fn a_real_ledger_8_transaction_names_the_contract_it_calls_and_its_entry_point() {
+        let tx = read_transaction(&preprod_ledger_8_transaction()).unwrap();
+
+        assert_eq!(
+            tx.contract_actions,
+            [ContractAction {
+                segment: 38404,
+                parts: vec![Part::Guaranteed],
+                kind: ActionKind::Call,
+                contract: hex::decode(
+                    "b7a3e8c3ec8b93abbaaa1520e6ca8f86aaa4f42cd6e9cc37114a3fe302c220ba"
+                )
+                .unwrap()
+                .try_into()
+                .unwrap(),
+                entry_point: Some("attest".into()),
+                unreadable_logs: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_real_ledger_8_transaction_says_what_its_dust_spend_offers_and_when_it_expires() {
+        let tx = read_transaction(&preprod_ledger_8_transaction()).unwrap();
+
+        assert_eq!(
+            tx.dust_actions,
+            DustActions {
+                spends: 1,
+                fee_offered_by_spends: 300000000000001,
+                registrations: 0,
+                fee_allowed_from_registrations: 0,
+            }
+        );
+        assert_eq!(tx.ttl, Some(1794226682));
+        assert_eq!(tx.unshielded_inputs, []);
+        assert_eq!(tx.unshielded_outputs, []);
+        assert_eq!(tx.shielded_offers, []);
+    }
+
+    #[test]
+    fn a_real_ledger_8_transaction_reports_its_logs_as_untyped() {
+        let tx = read_transaction(&preprod_ledger_8_transaction()).unwrap();
+
+        assert_eq!(tx.contract_events, ContractEvents::Untyped);
+        assert_eq!(tx.contract_events.events(), []);
+        assert_eq!(tx.unreadable_logs(), None);
+    }
+
+    #[test]
+    fn a_cut_short_ledger_8_transaction_is_malformed() {
+        let tx = preprod_ledger_8_transaction();
+        for len in (LEDGER_8_TAG.len()..tx.len())
+            .step_by(61)
+            .chain([tx.len() - 1])
+        {
+            let err = read_transaction(&tx[..len]).unwrap_err();
+            assert!(
+                matches!(err, Error::Malformed(_)),
+                "{LEDGER_8_TAG} {len} bytes: {err:?}"
+            );
+            assert_no_tool_name(&err);
+        }
+    }
+
+    #[test]
+    fn garbage_after_a_valid_ledger_8_tag_is_malformed() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut garbage = |len: usize| -> Vec<u8> {
+            (0..len)
+                .map(|_| {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    state as u8
+                })
+                .collect()
+        };
+
+        for len in [1, 8, 64, 4096] {
+            let mut bytes = LEDGER_8_TAG.as_bytes().to_vec();
+            bytes.extend(garbage(len));
+
+            let err = read_transaction(&bytes).unwrap_err();
+            assert!(
+                matches!(err, Error::Malformed(_)),
+                "{LEDGER_8_TAG} {len} bytes: {err:?}"
+            );
+            assert_no_tool_name(&err);
+        }
+    }
+
+    #[test]
+    fn a_huge_length_prefix_for_ledger_8_is_malformed() {
+        let tag = LEDGER_8_TAG.as_bytes();
+
+        // A node list claiming roughly a billion nodes, followed by nothing.
+        let mut nodes = tag.to_vec();
+        nodes.extend([0xfe, 0xff, 0xff, 0xff]);
+
+        // One node without children claiming roughly a billion bytes of data,
+        // followed by 16 bytes.
+        let mut data = tag.to_vec();
+        data.extend([0x04, 0x00, 0xfe, 0xff, 0xff, 0xff]);
+        data.extend([0xab; 16]);
+
+        for bytes in [nodes, data] {
+            let err = read_transaction(&bytes).unwrap_err();
+            assert!(matches!(err, Error::Malformed(_)), "{err:?}");
+            assert_no_tool_name(&err);
+        }
+    }
+
+    #[test]
+    fn caller_custom_limits_apply_to_real_ledger_8_transaction() {
+        let bytes = preprod_ledger_8_transaction();
+
+        // The real Ledger 8 transaction has 4 items: 2 intents, 1 call, 1 Dust spend.
+        let too_few_items = read_transaction_with_limits(
+            &bytes,
+            Limits {
+                max_items: 3,
+                ..Limits::default()
+            },
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&too_few_items, Error::Malformed(reason) if reason.contains("more than 3")),
+            "{too_few_items:?}"
+        );
+        assert_no_tool_name(&too_few_items);
+
+        let exact_items = read_transaction_with_limits(
+            &bytes,
+            Limits {
+                max_items: 4,
+                ..Limits::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(exact_items.contract_actions.len(), 1);
+    }
+}
+
+#[cfg(all(feature = "ledger-8", feature = "ledger-9"))]
+#[test]
+fn each_ledger_version_is_read_by_the_crates_its_tag_names() {
+    assert_eq!(
+        read_transaction(&preprod_ledger_9_transaction())
+            .unwrap()
+            .ledger_version,
+        LedgerVersion::V9
+    );
+    assert_eq!(
+        read_transaction(&preprod_ledger_8_transaction())
+            .unwrap()
+            .ledger_version,
+        LedgerVersion::V8
+    );
+
+    // The tag alone picks the crates. The Ledger 8 transaction's body,
+    // which happens to be valid Ledger 9 too, reads as Ledger 9 under Ledger
+    // 9's tag. The Ledger 9 transaction's body is not valid Ledger 8.
+    let mut ledger_8_as_9 = LEDGER_9_TAG.as_bytes().to_vec();
+    ledger_8_as_9.extend(&preprod_ledger_8_transaction()[LEDGER_8_TAG.len()..]);
+    assert_eq!(
+        read_transaction(&ledger_8_as_9).unwrap().ledger_version,
+        LedgerVersion::V9
+    );
+
+    let mut ledger_9_as_8 = LEDGER_8_TAG.as_bytes().to_vec();
+    ledger_9_as_8.extend(&preprod_ledger_9_transaction()[LEDGER_9_TAG.len()..]);
+    let err = read_transaction(&ledger_9_as_8).unwrap_err();
+    assert!(matches!(err, Error::Malformed(_)), "{err:?}");
+    assert_no_tool_name(&err);
 }

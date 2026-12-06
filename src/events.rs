@@ -144,7 +144,8 @@ impl EventType {
 }
 
 /// What the ledger produces for a single statically known `log` value.
-#[cfg(feature = "ledger-9")]
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+#[cfg_attr(not(feature = "ledger-9"), allow(dead_code))]
 #[derive(Debug, Clone)]
 pub(crate) enum Logged {
     /// A typed event whose data is a single byte run.
@@ -163,7 +164,8 @@ pub(crate) enum Logged {
 
 /// Result of running the ledger's VM log step on a value, together with the
 /// byte size the VM charged for it.
-#[cfg(feature = "ledger-9")]
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+#[cfg_attr(not(feature = "ledger-9"), allow(dead_code))]
 #[derive(Debug, Clone)]
 pub(crate) struct Log {
     pub logged: Logged,

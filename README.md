@@ -4,8 +4,10 @@ A standalone Rust library crate for inspecting and decoding Midnight transaction
 
 ## Features
 
+- `ledger-8` (enabled by default): decodes Ledger 8 transactions using the pinned upstream Ledger 8 crates.
 - `ledger-9` (enabled by default): decodes Ledger 9 transactions using the pinned upstream Ledger 9 crates.
-- `--no-default-features`: builds with no upstream Midnight ledger crates for tag inspection only. Calling `read_transaction` on a Ledger 9 payload without the `ledger-9` feature returns `Error::VersionNotCompiledIn(LedgerVersion::V9)`.
+- Single-version builds (`--no-default-features --features ledger-8` or `--no-default-features --features ledger-9`): compile in only the ledger version you need. Passing a transaction for a known version whose feature is off returns `Error::VersionNotCompiledIn(version)`.
+- `--no-default-features`: builds with no upstream Midnight ledger crates for tag inspection only.
 
 ## Inspect
 
@@ -33,7 +35,9 @@ Note that `info.hash` is the SHA-256 of the input bytes as given. For canonical 
 
 ## Read
 
-`read_transaction` decodes untrusted transaction bytes into a plain, version-neutral `Transaction` description (hash as computed by the ledger, ledger version, kind and claim details, earliest time to live, contract actions, unshielded inputs and outputs, shielded offer counts, Dust fee totals, and contract events). Decoding runs on a dedicated thread with a 64 MiB stack and enforces limits on input size, item counts, deployment hashing, transcript operations, and logged bytes. Use `read_transaction_with_limits` to pass custom `Limits`.
+`read_transaction` decodes untrusted transaction bytes of any compiled-in ledger version (Ledger 8 or Ledger 9) into one plain, version-neutral `Transaction` description (hash as computed by the ledger, ledger version, kind and claim details, earliest time to live, contract actions, unshielded inputs and outputs, shielded offer counts, Dust fee totals, and contract events). Ledger 9 reports typed contract events as `ContractEvents::Read(_)`; Ledger 8 keeps logs untyped and reports `ContractEvents::Untyped`.
+
+Decoding runs on a dedicated thread with a 64 MiB stack and enforces limits on input size, item counts, deployment hashing, transcript operations, and logged bytes. Use `read_transaction_with_limits` to pass custom `Limits`.
 
 ```rust
 use midnight_decoding::{ContractEvents, Limits, read_transaction, read_transaction_with_limits};
@@ -44,10 +48,14 @@ println!("hash: {:02x?}", tx.hash);
 println!("contract actions: {}", tx.contract_actions.len());
 println!("Dust fee offered: {}", tx.dust_actions.fee_offered_by_spends);
 
-if let ContractEvents::Read(events) = &tx.contract_events {
-    for event in events {
-        println!("event type={} name={:?}", event.event_type.name(), event.name());
+match &tx.contract_events {
+    ContractEvents::Read(events) => {
+        for event in events {
+            println!("event type={} name={:?}", event.event_type.name(), event.name());
+        }
     }
+    ContractEvents::Untyped => println!("contract logs are untyped in {}", tx.ledger_version),
+    ContractEvents::Refused(reason) => println!("contract events not read: {reason}"),
 }
 
 // Or supply tighter limits for an untrusted public endpoint:
@@ -65,26 +73,58 @@ Dispatch matches the full serialization tag between `midnight:` and the closing 
 
 | Ledger version | Transaction tag | System transaction tag | Feature |
 | --- | --- | --- | --- |
-| Ledger 8 | `transaction[v9](signature[v1],proof,pedersen-schnorr[v1])` | `system-transaction[v6]` | Inspect only (reader pending) |
+| Ledger 8 | `transaction[v9](signature[v1],proof,pedersen-schnorr[v1])` | `system-transaction[v6]` | `ledger-8` (default) |
 | Ledger 9 | `transaction[v12](signature[v2],proof,pedersen-schnorr[v1])` | `system-transaction[v9]` | `ledger-9` (default) |
 
-### Pinned upstream versions (Ledger 9)
+### Pinned upstream versions
 
-Every upstream crate that defines a serialized Ledger 9 type is pinned to an exact version:
+Every upstream crate that defines a serialized ledger type is pinned to an exact version.
+
+#### Shared crates (used by both `ledger-8` and `ledger-9`)
 
 | Crate | Version |
 | --- | --- |
 | `midnight-base-crypto` | `=1.1.1` |
+| `midnight-serialize` | `=1.2.1` |
+| `midnight-storage-core` | `=1.2.3` |
+
+#### Ledger 8 (`ledger-8`)
+
+| Dependency name | Package | Version |
+| --- | --- | --- |
+| `midnight-coin-structure-v8` | `midnight-coin-structure` | `=2.0.2` |
+| `midnight-ledger-v8` | `midnight-ledger` | `=8.1.3` |
+| `midnight-onchain-runtime-v8` | `midnight-onchain-runtime` | `=3.1.2` |
+| `midnight-onchain-state-v8` | `midnight-onchain-state` | `=3.0.2` |
+| `midnight-onchain-vm-v8` | `midnight-onchain-vm` | `=3.1.2` |
+| `midnight-storage-v8` | `midnight-storage` | `=2.0.5` |
+| `midnight-transient-crypto-v8` | `midnight-transient-crypto` | `=2.2.0` |
+| `midnight-zswap-v8` | `midnight-zswap` | `=8.1.3` |
+
+#### Ledger 9 (`ledger-9`)
+
+| Crate | Version |
+| --- | --- |
 | `midnight-coin-structure` | `=3.0.1` |
 | `midnight-ledger-v9` | `=1.0.1` |
 | `midnight-onchain-runtime` | `=4.0.1` |
 | `midnight-onchain-state` | `=4.0.1` |
 | `midnight-onchain-vm` | `=4.0.1` |
-| `midnight-serialize` | `=1.2.1` |
 | `midnight-storage` | `=3.0.0` |
-| `midnight-storage-core` | `=1.2.3` |
 | `midnight-transient-crypto` | `=3.0.1` |
 | `midnight-zswap` | `=9.0.1` |
+
+## Checklist for adding a ledger version
+
+When a new Midnight ledger version (such as Ledger 10) is released, follow these steps:
+
+1. **Pin upstream crates in `Cargo.toml`**: add exact (`=x.y.z`) optional dependencies for every upstream crate that defines a serialized type in the new version, using renamed dependencies (such as `-v10`) wherever a crate coexists with an earlier version. Add a `ledger-<N>` Cargo feature enabling those dependencies (plus any shared crates), and add `ledger-<N>` to `default`.
+2. **Add the version enum variant**: add `LedgerVersion::V<N>` in `src/lib.rs` and update `LedgerVersion::as_u32`.
+3. **Register serialization tags**: add the exact transaction and system transaction tag rows to `KNOWN_TAGS` in `src/tags.rs`, and add a feature-gated test verifying those rows against the new upstream types' `Tagged::tag()` output.
+4. **Add the per-version reader module**: create `src/v<N>.rs` behind `#[cfg(feature = "ledger-<N>")]`. If the upstream types share the same names and shape as existing versions, include `src/read.rs` via `#[path = "read.rs"]` and provide the version's crate aliases, `Signature` type, `LEDGER_VERSION`, `LOGGED` callback, and any version-specific pre-decode guard. If the upstream type shapes differ, implement a dedicated reader in `src/v<N>.rs`. Wire dispatch for `LedgerVersion::V<N>` in `read_transaction_with_limits` in `src/lib.rs` and update any feature gates in `src/events.rs`, `src/model.rs`, and `src/lib.rs`.
+5. **Add real fixtures and tests**: store a real serialized transaction fixture under `tests/fixtures/` (documented in `tests/fixtures/README.md`). Add `inspect` and `read_transaction` tests in `tests/inspect.rs` and `tests/read.rs` (including a `#[cfg(not(feature = "ledger-<N>"))]` test for `Error::VersionNotCompiledIn`, hostile-input tests, and cross-version dispatch tests). Add `tests/read_constructed/v<N>.rs` including `tests/read_constructed/shared.rs` and wire it in `tests/read_constructed.rs`.
+6. **Update CI and lockfile**: add the new feature to `.github/workflows/ci.yml` so CI runs `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` for every feature combination (including `--no-default-features`, each version alone, and all versions together). Commit the updated `Cargo.lock`.
+7. **Update documentation**: add the new version, tags, and exact upstream crate pins to the support tables in `README.md`.
 
 ## Requirements
 

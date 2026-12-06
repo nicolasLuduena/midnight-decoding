@@ -34,8 +34,12 @@ jobs:
         features:
           - name: no-default-features
             args: --no-default-features
+          - name: ledger-8
+            args: --no-default-features --features ledger-8
           - name: ledger-9
             args: --no-default-features --features ledger-9
+          - name: default
+            args: ""
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.95
@@ -55,8 +59,12 @@ jobs:
         features:
           - name: no-default-features
             args: --no-default-features
+          - name: ledger-8
+            args: --no-default-features --features ledger-8
           - name: ledger-9
             args: --no-default-features --features ledger-9
+          - name: default
+            args: ""
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.95

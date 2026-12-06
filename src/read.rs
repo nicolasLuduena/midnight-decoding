@@ -1,6 +1,6 @@
 //! Shared transaction reader body compiled once per compatible ledger version.
 //!
-//! Each ledger version module (`v9`, and later `v8`) includes this file with
+//! Each ledger version module (`v8` and `v9`) includes this file with
 //! `#[path = "read.rs"]` and provides its version's crate aliases
 //! (`coin_structure`, `ledger`, `onchain_runtime`, `storage`,
 //! `transient_crypto`, `zswap`), its `Signature` type, its `LEDGER_VERSION`,

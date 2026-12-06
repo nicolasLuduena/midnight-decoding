@@ -1,7 +1,7 @@
 //! Constructed-transaction tests shared across compatible ledger versions.
 //!
-//! Included via `#[path = "shared.rs"]` by each version module (`v9`, and
-//! later `v8`), which supplies crate aliases (`coin_structure`, `ledger`,
+//! Included via `#[path = "shared.rs"]` by each version module (`v8` and
+//! `v9`), which supplies crate aliases (`coin_structure`, `ledger`,
 //! `onchain_runtime`, `storage`, `transient_crypto`, `zswap`), `Signature`,
 //! `key`, `real_bytes`, and the constants describing its real fixture.
 
@@ -854,10 +854,11 @@ fn deeply_nested_state_does_not_overflow_a_small_caller_stack() {
         (tx_bytes, address)
     };
 
-    // Within the deserializer's recursion limit: succeeds even when called
-    // from a thread with a tiny stack (128 KiB), because decoding runs on the
-    // dedicated 64 MiB reader thread.
-    let (valid_bytes, expected_address) = nested_deploy(12, 9);
+    // Within the deserializer's recursion limit (50 in debug builds, where
+    // each nested array layer adds several recursion frames): succeeds even
+    // when called from a thread with a tiny stack (128 KiB), because decoding
+    // runs on the dedicated 64 MiB reader thread.
+    let (valid_bytes, expected_address) = nested_deploy(8, 9);
     let caller = thread::Builder::new()
         .name("small-caller-stack-valid".into())
         .stack_size(128 << 10)

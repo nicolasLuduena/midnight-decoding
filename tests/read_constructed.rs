@@ -9,7 +9,12 @@
 //! Tests that hold for every ledger version live once in
 //! `read_constructed/shared.rs` and are included into each version's module.
 
-#![cfg(feature = "ledger-9")]
+#![cfg(any(feature = "ledger-8", feature = "ledger-9"))]
 
+#[cfg(feature = "ledger-8")]
+#[path = "read_constructed/v8.rs"]
+mod v8;
+
+#[cfg(feature = "ledger-9")]
 #[path = "read_constructed/v9.rs"]
 mod v9;
