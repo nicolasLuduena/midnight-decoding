@@ -219,10 +219,8 @@ fn a_transaction_larger_than_the_default_cap_is_not_read() {
 #[test]
 fn caller_can_pass_a_smaller_size_limit() {
     let bytes = preprod_ledger_9_transaction();
-    let limits = Limits {
-        max_transaction_size: 100,
-        ..Limits::default()
-    };
+    let mut limits = Limits::default();
+    limits.max_transaction_size = 100;
 
     let err = read_transaction_with_limits(&bytes, limits).unwrap_err();
     assert_eq!(
@@ -492,14 +490,9 @@ mod ledger_9 {
         let count = node_count_prefix(LEDGER_9_TAG, &bytes);
         assert!(count > 10);
 
-        let too_tight = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_nodes: count - 1,
-                ..Limits::default()
-            },
-        )
-        .unwrap_err();
+        let mut limits = Limits::default();
+        limits.max_nodes = count - 1;
+        let too_tight = read_transaction_with_limits(&bytes, limits).unwrap_err();
         assert!(
             matches!(
                 &too_tight,
@@ -512,14 +505,9 @@ mod ledger_9 {
         assert!(!too_tight.is_retryable());
         assert_no_tool_name(&too_tight);
 
-        let exact = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_nodes: count,
-                ..Limits::default()
-            },
-        )
-        .unwrap();
+        let mut limits = Limits::default();
+        limits.max_nodes = count;
+        let exact = read_transaction_with_limits(&bytes, limits).unwrap();
         assert_eq!(exact.ledger_version, LedgerVersion::V9);
 
         // A payload claiming DEFAULT_MAX_NODES + 1 nodes is refused by default,
@@ -535,14 +523,9 @@ mod ledger_9 {
             "{default_err:?}"
         );
 
-        let raised_err = read_transaction_with_limits(
-            &above_default,
-            Limits {
-                max_nodes: DEFAULT_MAX_NODES + 1,
-                ..Limits::default()
-            },
-        )
-        .unwrap_err();
+        let mut limits = Limits::default();
+        limits.max_nodes = DEFAULT_MAX_NODES + 1;
+        let raised_err = read_transaction_with_limits(&above_default, limits).unwrap_err();
         assert!(matches!(&raised_err, Error::Malformed(_)), "{raised_err:?}");
     }
 
@@ -551,14 +534,9 @@ mod ledger_9 {
         let bytes = preprod_ledger_9_transaction();
 
         // The real Ledger 9 transaction has 5 items: 2 intents, 2 calls, 1 Dust spend.
-        let too_few_items = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_items: 4,
-                ..Limits::default()
-            },
-        )
-        .unwrap_err();
+        let mut limits = Limits::default();
+        limits.max_items = 4;
+        let too_few_items = read_transaction_with_limits(&bytes, limits).unwrap_err();
         assert!(
             matches!(&too_few_items, Error::LimitExceeded(reason) if reason.contains("more than 4")),
             "{too_few_items:?}"
@@ -566,26 +544,16 @@ mod ledger_9 {
         assert!(!too_few_items.is_retryable());
         assert_no_tool_name(&too_few_items);
 
-        let exact_items = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_items: 5,
-                ..Limits::default()
-            },
-        )
-        .unwrap();
+        let mut limits = Limits::default();
+        limits.max_items = 5;
+        let exact_items = read_transaction_with_limits(&bytes, limits).unwrap();
         assert_eq!(exact_items.contract_actions.len(), 2);
 
         // Tight transcript operation limit leaves events refused while returning
         // the rest of the transaction.
-        let refused_ops = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_transcript_ops: 1,
-                ..Limits::default()
-            },
-        )
-        .unwrap();
+        let mut limits = Limits::default();
+        limits.max_transcript_ops = 1;
+        let refused_ops = read_transaction_with_limits(&bytes, limits).unwrap();
         assert!(
             matches!(&refused_ops.contract_events, ContractEvents::Refused(reason) if reason.contains("1 operation limit")),
             "{:?}",
@@ -596,14 +564,9 @@ mod ledger_9 {
 
         // Tight logged-bytes limit leaves events refused while returning the
         // rest of the transaction.
-        let refused_logged = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_logged_bytes: 1,
-                ..Limits::default()
-            },
-        )
-        .unwrap();
+        let mut limits = Limits::default();
+        limits.max_logged_bytes = 1;
+        let refused_logged = read_transaction_with_limits(&bytes, limits).unwrap();
         assert!(
             matches!(&refused_logged.contract_events, ContractEvents::Refused(reason) if reason.contains("1-byte limit")),
             "{:?}",
@@ -821,14 +784,9 @@ mod ledger_8 {
         let count = node_count_prefix(LEDGER_8_TAG, &bytes);
         assert!(count > 10);
 
-        let too_tight = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_nodes: count - 1,
-                ..Limits::default()
-            },
-        )
-        .unwrap_err();
+        let mut limits = Limits::default();
+        limits.max_nodes = count - 1;
+        let too_tight = read_transaction_with_limits(&bytes, limits).unwrap_err();
         assert!(
             matches!(
                 &too_tight,
@@ -841,14 +799,9 @@ mod ledger_8 {
         assert!(!too_tight.is_retryable());
         assert_no_tool_name(&too_tight);
 
-        let exact = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_nodes: count,
-                ..Limits::default()
-            },
-        )
-        .unwrap();
+        let mut limits = Limits::default();
+        limits.max_nodes = count;
+        let exact = read_transaction_with_limits(&bytes, limits).unwrap();
         assert_eq!(exact.ledger_version, LedgerVersion::V8);
 
         // A payload claiming DEFAULT_MAX_NODES + 1 nodes is refused by default,
@@ -864,14 +817,9 @@ mod ledger_8 {
             "{default_err:?}"
         );
 
-        let raised_err = read_transaction_with_limits(
-            &above_default,
-            Limits {
-                max_nodes: DEFAULT_MAX_NODES + 1,
-                ..Limits::default()
-            },
-        )
-        .unwrap_err();
+        let mut limits = Limits::default();
+        limits.max_nodes = DEFAULT_MAX_NODES + 1;
+        let raised_err = read_transaction_with_limits(&above_default, limits).unwrap_err();
         assert!(matches!(&raised_err, Error::Malformed(_)), "{raised_err:?}");
     }
 
@@ -880,14 +828,9 @@ mod ledger_8 {
         let bytes = preprod_ledger_8_transaction();
 
         // The real Ledger 8 transaction has 4 items: 2 intents, 1 call, 1 Dust spend.
-        let too_few_items = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_items: 3,
-                ..Limits::default()
-            },
-        )
-        .unwrap_err();
+        let mut limits = Limits::default();
+        limits.max_items = 3;
+        let too_few_items = read_transaction_with_limits(&bytes, limits).unwrap_err();
         assert!(
             matches!(&too_few_items, Error::LimitExceeded(reason) if reason.contains("more than 3")),
             "{too_few_items:?}"
@@ -895,14 +838,9 @@ mod ledger_8 {
         assert!(!too_few_items.is_retryable());
         assert_no_tool_name(&too_few_items);
 
-        let exact_items = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_items: 4,
-                ..Limits::default()
-            },
-        )
-        .unwrap();
+        let mut limits = Limits::default();
+        limits.max_items = 4;
+        let exact_items = read_transaction_with_limits(&bytes, limits).unwrap();
         assert_eq!(exact_items.contract_actions.len(), 1);
     }
 }

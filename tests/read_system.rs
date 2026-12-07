@@ -152,10 +152,8 @@ fn caller_can_pass_a_smaller_size_limit_for_system_transactions() {
     let mut bytes = format!("midnight:{V9_SYS_TAG}:").into_bytes();
     bytes.resize(200, 0);
 
-    let limits = Limits {
-        max_transaction_size: 100,
-        ..Limits::default()
-    };
+    let mut limits = Limits::default();
+    limits.max_transaction_size = 100;
 
     let err = read_system_transaction_with_limits(&bytes, limits).unwrap_err();
     assert_eq!(

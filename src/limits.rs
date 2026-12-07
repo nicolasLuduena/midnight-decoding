@@ -78,7 +78,9 @@ pub const DEFAULT_MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
 /// [`Limits::default`] applies conservative limits suitable for untrusted
 /// input from a network peer or public endpoint. Callers can adjust individual
 /// fields and pass the struct to [`crate::read_transaction_with_limits`] or
-/// [`crate::read_system_transaction_with_limits`].
+/// [`crate::read_system_transaction_with_limits`]. More fields may be added in
+/// later versions, so start from [`Limits::default`] and modify fields rather
+/// than writing a struct literal.
 ///
 /// Note that the item, deployment-hashing, intent-hashing,
 /// transcript-operation, and logged-byte limits apply only to Read
@@ -90,6 +92,7 @@ pub const DEFAULT_MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
 /// node guard; walking the returned upstream types is the caller's
 /// responsibility.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Limits {
     /// Maximum allowed length of the serialized transaction input, in bytes.
     ///

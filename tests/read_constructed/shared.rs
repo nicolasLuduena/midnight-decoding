@@ -1301,27 +1301,18 @@ fn intents_past_the_item_budget_are_refused() {
     });
     let tx_bytes = standard_bytes(standard);
 
-    let refused = read_transaction_with_limits(
-        &tx_bytes,
-        Limits {
-            max_items: 9,
-            ..Limits::default()
-        },
-    );
+    let mut limits = Limits::default();
+    limits.max_items = 9;
+    let refused = read_transaction_with_limits(&tx_bytes, limits);
     assert_refused_message(
         &refused,
         "more than 9 intents, contract actions, coins, shielded offers and Dust actions",
         "intents",
     );
 
-    let accepted = read_transaction_with_limits(
-        &tx_bytes,
-        Limits {
-            max_items: 10,
-            ..Limits::default()
-        },
-    )
-    .unwrap();
+    let mut limits = Limits::default();
+    limits.max_items = 10;
+    let accepted = read_transaction_with_limits(&tx_bytes, limits).unwrap();
     assert_eq!(accepted.intents.len(), 10);
 }
 
@@ -1355,27 +1346,18 @@ fn caller_can_configure_max_items_limit() {
     }));
 
     // Lowering the limit refuses a transaction well within default limits.
-    let too_tight = read_transaction_with_limits(
-        &tx_bytes,
-        Limits {
-            max_items: REAL_ITEMS + 19,
-            ..Limits::default()
-        },
-    );
+    let mut limits = Limits::default();
+    limits.max_items = REAL_ITEMS + 19;
+    let too_tight = read_transaction_with_limits(&tx_bytes, limits);
     assert!(
         refused(&too_tight, &format!("more than {}", REAL_ITEMS + 19)),
         "{too_tight:?}"
     );
 
     // Matching the exact item count succeeds.
-    let exact = read_transaction_with_limits(
-        &tx_bytes,
-        Limits {
-            max_items: REAL_ITEMS + 20,
-            ..Limits::default()
-        },
-    )
-    .unwrap();
+    let mut limits = Limits::default();
+    limits.max_items = REAL_ITEMS + 20;
+    let exact = read_transaction_with_limits(&tx_bytes, limits).unwrap();
     assert_eq!(exact.unshielded_outputs.len(), 20);
 }
 
@@ -1595,38 +1577,25 @@ fn caller_can_configure_max_intent_hash_bytes_limit() {
     let tx_bytes = standard_bytes(standard.clone());
 
     // Too tight even for the first intent hash.
-    let too_tight = read_transaction_with_limits(
-        &tx_bytes,
-        Limits {
-            max_intent_hash_bytes: 10_000,
-            ..Limits::default()
-        },
-    );
+    let mut limits = Limits::default();
+    limits.max_intent_hash_bytes = 10_000;
+    let too_tight = read_transaction_with_limits(&tx_bytes, limits);
     assert!(refused(&too_tight, "10000 bytes to hash"), "{too_tight:?}");
 
     // Enough for `intent_hash(SEGMENT)` (~60 KB) but not also for the
     // guaranteed-output `intent_hash(0)` (~120 KB total).
-    let too_tight_for_second = read_transaction_with_limits(
-        &tx_bytes,
-        Limits {
-            max_intent_hash_bytes: 80_000,
-            ..Limits::default()
-        },
-    );
+    let mut limits = Limits::default();
+    limits.max_intent_hash_bytes = 80_000;
+    let too_tight_for_second = read_transaction_with_limits(&tx_bytes, limits);
     assert!(
         refused(&too_tight_for_second, "80000 bytes to hash"),
         "{too_tight_for_second:?}"
     );
 
     // A generous limit accepts both intent hashes and matches upstream.
-    let accepted = read_transaction_with_limits(
-        &tx_bytes,
-        Limits {
-            max_intent_hash_bytes: 200_000,
-            ..Limits::default()
-        },
-    )
-    .unwrap();
+    let mut limits = Limits::default();
+    limits.max_intent_hash_bytes = 200_000;
+    let accepted = read_transaction_with_limits(&tx_bytes, limits).unwrap();
     let erased = standard
         .intents
         .get(&SEGMENT)
@@ -1695,23 +1664,15 @@ fn caller_can_configure_max_hashed_bytes_limit() {
     }));
 
     // 2 cells of 30 KB exceed a 10 KB hashing limit.
-    let too_tight = read_transaction_with_limits(
-        &tx_bytes,
-        Limits {
-            max_hashed_bytes: 10_000,
-            ..Limits::default()
-        },
-    );
+    let mut limits = Limits::default();
+    limits.max_hashed_bytes = 10_000;
+    let too_tight = read_transaction_with_limits(&tx_bytes, limits);
     assert!(refused(&too_tight, "10000 bytes to hash"), "{too_tight:?}");
 
     // One byte under the deployment's serialized size is refused.
-    let one_byte_short = read_transaction_with_limits(
-        &tx_bytes,
-        Limits {
-            max_hashed_bytes: deploy_size - 1,
-            ..Limits::default()
-        },
-    );
+    let mut limits = Limits::default();
+    limits.max_hashed_bytes = deploy_size - 1;
+    let one_byte_short = read_transaction_with_limits(&tx_bytes, limits);
     assert!(
         refused(
             &one_byte_short,
@@ -1723,14 +1684,9 @@ fn caller_can_configure_max_hashed_bytes_limit() {
     // A limit matching the deployment's serialized size (and not double it)
     // accepts the deployment, proving initial_state is not charged a second
     // time against max_hashed_bytes.
-    let accepted = read_transaction_with_limits(
-        &tx_bytes,
-        Limits {
-            max_hashed_bytes: deploy_size,
-            ..Limits::default()
-        },
-    )
-    .unwrap();
+    let mut limits = Limits::default();
+    limits.max_hashed_bytes = deploy_size;
+    let accepted = read_transaction_with_limits(&tx_bytes, limits).unwrap();
     assert_eq!(accepted.contract_actions[0].contract, deploy.address().0.0);
     assert_eq!(
         accepted.contract_actions[0].initial_state,
