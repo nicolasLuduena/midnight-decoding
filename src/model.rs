@@ -136,14 +136,44 @@ impl TransactionIdentifier {
             Self::Merged(bytes) => (0u8, bytes),
             Self::Unique(bytes) => (1u8, bytes),
         };
-        let mut out = [0u8; 33];
-        out[0] = tag;
-        let mut i = 0;
-        while i < 32 {
-            out[i + 1] = payload[i];
-            i += 1;
-        }
-        out
+        let [
+            b0,
+            b1,
+            b2,
+            b3,
+            b4,
+            b5,
+            b6,
+            b7,
+            b8,
+            b9,
+            b10,
+            b11,
+            b12,
+            b13,
+            b14,
+            b15,
+            b16,
+            b17,
+            b18,
+            b19,
+            b20,
+            b21,
+            b22,
+            b23,
+            b24,
+            b25,
+            b26,
+            b27,
+            b28,
+            b29,
+            b30,
+            b31,
+        ] = *payload;
+        [
+            tag, b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17,
+            b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31,
+        ]
     }
 }
 
