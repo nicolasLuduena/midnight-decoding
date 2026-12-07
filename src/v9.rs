@@ -20,6 +20,7 @@ use storage::DefaultDB;
 
 use crate::LedgerVersion;
 use crate::events::{EventType, Log, Logged};
+use crate::model::MaintenanceIrUpdate;
 
 /// Signature type for Ledger 9 transactions (Schnorr or ECDSA).
 type Signature = ledger::structure::Signature;
@@ -46,6 +47,21 @@ fn write_intent_hash_data(
         intent: intent.into_envelope(),
     };
     midnight_serialize::tagged_serialize(&envelope, writer)
+}
+
+/// Maps Ledger 9-specific maintenance sub-updates (`IrInsert` and `IrRemove`).
+fn map_version_specific_update(
+    update: &ledger::structure::SingleUpdate,
+) -> Option<MaintenanceIrUpdate<'_>> {
+    match update {
+        ledger::structure::SingleUpdate::IrInsert(entry_point, _) => {
+            Some(MaintenanceIrUpdate::Insert(entry_point.as_ref()))
+        }
+        ledger::structure::SingleUpdate::IrRemove(entry_point) => {
+            Some(MaintenanceIrUpdate::Remove(entry_point.as_ref()))
+        }
+        _ => None,
+    }
 }
 
 // Shared reader body compiled once per compatible ledger version.

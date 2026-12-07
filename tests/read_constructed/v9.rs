@@ -7,8 +7,9 @@ use midnight_base_crypto::fab::AlignedValue;
 use midnight_base_crypto::signatures::SigningKey;
 use midnight_coin_structure as coin_structure;
 use midnight_decoding::{
-    ContractEvent, ContractEvents, DEFAULT_MAX_TRANSCRIPT_OPS, EventType, LedgerVersion, Limits,
-    Part, Transaction, read_transaction_with_limits,
+    ActionKind, ContractAction, ContractEvent, ContractEvents, DEFAULT_MAX_TRANSACTION_SIZE,
+    DEFAULT_MAX_TRANSCRIPT_OPS, EventType, LedgerVersion, Limits,
+    MaintenanceUpdate as ReadMaintenanceUpdate, Part, Transaction, read_transaction_with_limits,
 };
 use midnight_ledger_v9 as ledger;
 use midnight_onchain_runtime as onchain_runtime;
@@ -16,13 +17,15 @@ use midnight_storage as storage;
 use midnight_transient_crypto as transient_crypto;
 use midnight_zswap as zswap;
 
-use ledger::structure::SignatureVerifyingKey;
+use coin_structure::contract::ContractAddress;
+use ledger::structure::{MaintenanceUpdate, SignatureVerifyingKey, SingleUpdate};
 use onchain_runtime::ops::{Op, VersionedLogItem};
 use onchain_runtime::state::StateValue;
 use onchain_runtime::test_utilities::run_program;
 use onchain_runtime::vm_value::{ValueStrength, VmValue};
 use storage::DefaultDB;
 use storage::arena::Sp;
+use storage::storage::Array;
 
 /// Signature type for Ledger 9 transactions (Schnorr or ECDSA).
 type Signature = ledger::structure::Signature;
@@ -93,6 +96,85 @@ fn a_small_transaction_that_repeats_one_action_a_million_times_is_refused_quickl
         result.map(|tx| tx.contract_actions.len())
     );
     assert!(took < Duration::from_secs(2), "took {took:?}");
+}
+
+#[test]
+fn a_ledger_9_maintenance_update_reports_ir_inserts_and_removals() {
+    let maintain = MaintenanceUpdate {
+        address: ContractAddress(hash(8)),
+        updates: vec![
+            SingleUpdate::IrRemove(b"old_ir".to_vec().into()),
+            SingleUpdate::VerifierKeyInsert(b"vk_ep".to_vec().into(), dummy_verifier_key()),
+            SingleUpdate::IrInsert(b"new_ir".to_vec().into(), vec![1u8, 2, 3].into()),
+            SingleUpdate::IrInsert(vec![0xff, 0xfe].into(), vec![4u8].into()),
+            SingleUpdate::IrRemove(b"bad\nname".to_vec().into()),
+            SingleUpdate::IrInsert(b"second_ir".to_vec().into(), vec![5u8].into()),
+        ]
+        .into(),
+        counter: 5,
+        signatures: Array::new(),
+    };
+
+    let tx = read(with_intent(|intent| {
+        intent.actions = Array::from(vec![Action::Maintain(maintain.clone())]);
+    }))
+    .unwrap();
+
+    assert_eq!(
+        tx.contract_actions,
+        [ContractAction {
+            segment: SEGMENT,
+            parts: vec![Part::Fallible],
+            kind: ActionKind::Maintain,
+            contract: [8; 32],
+            entry_point: None,
+            unreadable_logs: LOGS_OF_NONE,
+            initial_state: None,
+            maintenance_update: Some(ReadMaintenanceUpdate {
+                counter: 5,
+                replaces_authority: false,
+                verifier_keys_inserted: vec![Some("vk_ep".into())],
+                verifier_keys_removed: vec![],
+                ir_inserted: vec![Some("new_ir".into()), None, Some("second_ir".into())],
+                ir_removed: vec![Some("old_ir".into()), None],
+                unknown_updates: 0,
+            }),
+        }]
+    );
+}
+
+#[test]
+fn maintenance_ir_entry_point_names_repeated_past_the_size_cap_are_refused() {
+    for (what, big_update) in [
+        (
+            "IrInsert",
+            SingleUpdate::IrInsert(vec![b'i'; 1 << 20].into(), vec![1u8].into()),
+        ),
+        (
+            "IrRemove",
+            SingleUpdate::IrRemove(vec![b'r'; 1 << 20].into()),
+        ),
+    ] {
+        let maintain = MaintenanceUpdate {
+            address: ContractAddress(hash(8)),
+            updates: repeated(big_update, 5),
+            counter: 1,
+            signatures: Array::new(),
+        };
+
+        let bytes = standard_bytes(with_intent(|intent| {
+            intent.actions = Array::from(vec![Action::Maintain(maintain.clone())]);
+        }));
+        assert!(bytes.len() < DEFAULT_MAX_TRANSACTION_SIZE);
+
+        let result = read_bytes(&bytes);
+
+        assert!(
+            refused(&result, "entry point names"),
+            "{what}: {:?}",
+            result.map(|_| ())
+        );
+    }
 }
 
 /// Builds a Ledger 9 log item array `[version, event_type, data]`.

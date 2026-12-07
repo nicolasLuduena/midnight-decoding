@@ -36,9 +36,11 @@ use super::transient_crypto::commitment::{Pedersen, PureGeneratorPedersen};
 use super::transient_crypto::curve::Fr;
 use super::transient_crypto::proofs::Proof;
 use super::zswap::{CoinCiphertext, Offer as LedgerShieldedOffer};
-use super::{LEDGER_VERSION, LOGGED, Signature, write_intent_hash_data};
+use super::{
+    LEDGER_VERSION, LOGGED, Signature, map_version_specific_update, write_intent_hash_data,
+};
 use crate::events::{Log, Logged};
-use crate::model::entry_point_name;
+use crate::model::{MaintenanceIrUpdate, entry_point_name};
 use crate::{
     ActionKind, Claim, ClaimKind, ContractAction, ContractEvent, ContractEvents, DustActions,
     DustRegistration, DustSpend, Intent, Limits, MaintenanceUpdate, Part, ShieldedDelta,
@@ -628,7 +630,7 @@ impl Actions {
         Ok(entry_point_name(name))
     }
 
-    /// Reads the verifier-key and authority changes declared in `update`.
+    /// Reads the authority, verifier-key, and IR changes declared in `update`.
     fn maintenance_update(
         &mut self,
         update: &LedgerMaintenanceUpdate<DefaultDB>,
@@ -636,6 +638,9 @@ impl Actions {
         let mut replaces_authority = false;
         let mut verifier_keys_inserted = vec![];
         let mut verifier_keys_removed = vec![];
+        let mut ir_inserted = vec![];
+        let mut ir_removed = vec![];
+        let mut unknown_updates = 0u32;
 
         for single in update.updates.iter_deref() {
             match single {
@@ -647,7 +652,15 @@ impl Actions {
                     verifier_keys_removed.push(self.take_entry_point_name(entry_point.as_ref())?);
                 }
                 #[allow(unreachable_patterns)]
-                _ => {}
+                other => match map_version_specific_update(other) {
+                    Some(MaintenanceIrUpdate::Insert(entry_point)) => {
+                        ir_inserted.push(self.take_entry_point_name(entry_point)?);
+                    }
+                    Some(MaintenanceIrUpdate::Remove(entry_point)) => {
+                        ir_removed.push(self.take_entry_point_name(entry_point)?);
+                    }
+                    None => unknown_updates = unknown_updates.saturating_add(1),
+                },
             }
         }
 
@@ -656,6 +669,9 @@ impl Actions {
             replaces_authority,
             verifier_keys_inserted,
             verifier_keys_removed,
+            ir_inserted,
+            ir_removed,
+            unknown_updates,
         })
     }
 
