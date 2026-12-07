@@ -776,6 +776,53 @@ fn a_constructed_deployment_and_maintenance_update_name_their_contract() {
 }
 
 #[test]
+fn a_maintenance_update_preserves_the_order_of_interleaved_changes() {
+    let authority = || ContractState::<DefaultDB>::default().maintenance_authority;
+    let maintain = MaintenanceUpdate {
+        address: ContractAddress(hash(9)),
+        updates: vec![
+            SingleUpdate::VerifierKeyRemove(b"key_a".to_vec().into(), ContractOperationVersion::V3),
+            SingleUpdate::VerifierKeyInsert(b"key_b".to_vec().into(), dummy_verifier_key()),
+            SingleUpdate::ReplaceAuthority(authority()),
+            SingleUpdate::VerifierKeyRemove(b"key_c".to_vec().into(), ContractOperationVersion::V3),
+            SingleUpdate::ReplaceAuthority(authority()),
+            SingleUpdate::VerifierKeyInsert(b"key_d".to_vec().into(), dummy_verifier_key()),
+        ]
+        .into(),
+        counter: 7,
+        signatures: Array::new(),
+    };
+
+    let tx = read(with_intent(|intent| {
+        intent.actions = Array::from(vec![Action::Maintain(maintain.clone())]);
+    }))
+    .unwrap();
+
+    assert_eq!(
+        tx.contract_actions[0].maintenance_update,
+        Some(ReadMaintenanceUpdate {
+            counter: 7,
+            changes: vec![
+                MaintenanceChange::VerifierKeyRemove {
+                    entry_point: Some("key_a".into()),
+                },
+                MaintenanceChange::VerifierKeyInsert {
+                    entry_point: Some("key_b".into()),
+                },
+                MaintenanceChange::ReplaceAuthority,
+                MaintenanceChange::VerifierKeyRemove {
+                    entry_point: Some("key_c".into()),
+                },
+                MaintenanceChange::ReplaceAuthority,
+                MaintenanceChange::VerifierKeyInsert {
+                    entry_point: Some("key_d".into()),
+                },
+            ],
+        })
+    );
+}
+
+#[test]
 fn a_constructed_call_runs_in_the_parts_it_has_a_transcript_for() {
     let real = real_call();
     let transcript = real.guaranteed_transcript.clone();
