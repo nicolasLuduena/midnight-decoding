@@ -58,6 +58,74 @@ fn node_count_prefix(tag_prefix: &str, bytes: &[u8]) -> usize {
     u32::deserialize(&mut body, 0).unwrap() as usize
 }
 
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+fn assert_cut_short_is_malformed(tag: &str, tx: &[u8]) {
+    for len in (tag.len()..tx.len()).step_by(61).chain([tx.len() - 1]) {
+        let err = read_transaction(&tx[..len]).unwrap_err();
+        assert!(
+            matches!(err, Error::Malformed(_)),
+            "{tag} {len} bytes: {err:?}"
+        );
+        assert_no_tool_name(&err);
+    }
+}
+
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+fn assert_garbage_after_tag_is_malformed(tag: &str) {
+    let mut state = 0x2545_f491_4f6c_dd1du64;
+    let mut garbage = |len: usize| -> Vec<u8> {
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state as u8
+            })
+            .collect()
+    };
+
+    for len in [1, 8, 64, 4096] {
+        let mut bytes = tag.as_bytes().to_vec();
+        bytes.extend(garbage(len));
+
+        let err = read_transaction(&bytes).unwrap_err();
+        assert!(
+            matches!(err, Error::Malformed(_)),
+            "{tag} {len} bytes: {err:?}"
+        );
+        assert_no_tool_name(&err);
+    }
+}
+
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+fn assert_huge_length_prefix_is_refused(tag: &str) {
+    let tag = tag.as_bytes();
+
+    // A node list claiming roughly a billion nodes, followed by nothing:
+    // refused before decoding by the storage node count limit.
+    let mut nodes = tag.to_vec();
+    nodes.extend([0xfe, 0xff, 0xff, 0xff]);
+    let err = read_transaction(&nodes).unwrap_err();
+    assert!(
+        matches!(
+            &err,
+            Error::LimitExceeded(reason) if reason.contains(&DEFAULT_MAX_NODES.to_string())
+        ),
+        "{err:?}"
+    );
+    assert!(!err.is_retryable());
+    assert_no_tool_name(&err);
+
+    // One node without children claiming roughly a billion bytes of data,
+    // followed by 16 bytes: passes the node count limit and is malformed.
+    let mut data = tag.to_vec();
+    data.extend([0x04, 0x00, 0xfe, 0xff, 0xff, 0xff]);
+    data.extend([0xab; 16]);
+    let err = read_transaction(&data).unwrap_err();
+    assert!(matches!(err, Error::Malformed(_)), "{err:?}");
+    assert_no_tool_name(&err);
+}
+
 mod common;
 
 use common::assert_no_tool_name;
@@ -363,74 +431,17 @@ mod ledger_9 {
 
     #[test]
     fn a_cut_short_transaction_is_malformed() {
-        let tx = preprod_ledger_9_transaction();
-        for len in (LEDGER_9_TAG.len()..tx.len())
-            .step_by(61)
-            .chain([tx.len() - 1])
-        {
-            let err = read_transaction(&tx[..len]).unwrap_err();
-            assert!(
-                matches!(err, Error::Malformed(_)),
-                "{LEDGER_9_TAG} {len} bytes: {err:?}"
-            );
-            assert_no_tool_name(&err);
-        }
+        assert_cut_short_is_malformed(LEDGER_9_TAG, &preprod_ledger_9_transaction());
     }
 
     #[test]
     fn garbage_after_a_valid_tag_is_malformed() {
-        let mut state = 0x2545_f491_4f6c_dd1du64;
-        let mut garbage = |len: usize| -> Vec<u8> {
-            (0..len)
-                .map(|_| {
-                    state ^= state << 13;
-                    state ^= state >> 7;
-                    state ^= state << 17;
-                    state as u8
-                })
-                .collect()
-        };
-
-        for len in [1, 8, 64, 4096] {
-            let mut bytes = LEDGER_9_TAG.as_bytes().to_vec();
-            bytes.extend(garbage(len));
-
-            let err = read_transaction(&bytes).unwrap_err();
-            assert!(
-                matches!(err, Error::Malformed(_)),
-                "{LEDGER_9_TAG} {len} bytes: {err:?}"
-            );
-            assert_no_tool_name(&err);
-        }
+        assert_garbage_after_tag_is_malformed(LEDGER_9_TAG);
     }
 
     #[test]
     fn a_huge_length_prefix_is_refused_appropriately() {
-        let tag = LEDGER_9_TAG.as_bytes();
-
-        // A node list claiming roughly a billion nodes, followed by nothing:
-        // refused before decoding by the storage node count limit.
-        let mut nodes = tag.to_vec();
-        nodes.extend([0xfe, 0xff, 0xff, 0xff]);
-        let err = read_transaction(&nodes).unwrap_err();
-        assert!(
-            matches!(
-                &err,
-                Error::LimitExceeded(reason) if reason.contains(&DEFAULT_MAX_NODES.to_string())
-            ),
-            "{err:?}"
-        );
-        assert!(!err.is_retryable());
-        assert_no_tool_name(&err);
-
-        // One node without children claiming roughly a billion bytes of data,
-        // followed by 16 bytes: passes the node count limit and is malformed.
-        let mut data = tag.to_vec();
-        data.extend([0x04, 0x00, 0xfe, 0xff, 0xff, 0xff]);
-        data.extend([0xab; 16]);
-        let err = read_transaction(&data).unwrap_err();
-        assert!(matches!(err, Error::Malformed(_)), "{err:?}");
-        assert_no_tool_name(&err);
+        assert_huge_length_prefix_is_refused(LEDGER_9_TAG);
     }
 
     #[test]
@@ -657,74 +668,17 @@ mod ledger_8 {
 
     #[test]
     fn a_cut_short_ledger_8_transaction_is_malformed() {
-        let tx = preprod_ledger_8_transaction();
-        for len in (LEDGER_8_TAG.len()..tx.len())
-            .step_by(61)
-            .chain([tx.len() - 1])
-        {
-            let err = read_transaction(&tx[..len]).unwrap_err();
-            assert!(
-                matches!(err, Error::Malformed(_)),
-                "{LEDGER_8_TAG} {len} bytes: {err:?}"
-            );
-            assert_no_tool_name(&err);
-        }
+        assert_cut_short_is_malformed(LEDGER_8_TAG, &preprod_ledger_8_transaction());
     }
 
     #[test]
     fn garbage_after_a_valid_ledger_8_tag_is_malformed() {
-        let mut state = 0x2545_f491_4f6c_dd1du64;
-        let mut garbage = |len: usize| -> Vec<u8> {
-            (0..len)
-                .map(|_| {
-                    state ^= state << 13;
-                    state ^= state >> 7;
-                    state ^= state << 17;
-                    state as u8
-                })
-                .collect()
-        };
-
-        for len in [1, 8, 64, 4096] {
-            let mut bytes = LEDGER_8_TAG.as_bytes().to_vec();
-            bytes.extend(garbage(len));
-
-            let err = read_transaction(&bytes).unwrap_err();
-            assert!(
-                matches!(err, Error::Malformed(_)),
-                "{LEDGER_8_TAG} {len} bytes: {err:?}"
-            );
-            assert_no_tool_name(&err);
-        }
+        assert_garbage_after_tag_is_malformed(LEDGER_8_TAG);
     }
 
     #[test]
     fn a_huge_length_prefix_for_ledger_8_is_refused_appropriately() {
-        let tag = LEDGER_8_TAG.as_bytes();
-
-        // A node list claiming roughly a billion nodes, followed by nothing:
-        // refused before decoding by the storage node count limit.
-        let mut nodes = tag.to_vec();
-        nodes.extend([0xfe, 0xff, 0xff, 0xff]);
-        let err = read_transaction(&nodes).unwrap_err();
-        assert!(
-            matches!(
-                &err,
-                Error::LimitExceeded(reason) if reason.contains(&DEFAULT_MAX_NODES.to_string())
-            ),
-            "{err:?}"
-        );
-        assert!(!err.is_retryable());
-        assert_no_tool_name(&err);
-
-        // One node without children claiming roughly a billion bytes of data,
-        // followed by 16 bytes: passes the node count limit and is malformed.
-        let mut data = tag.to_vec();
-        data.extend([0x04, 0x00, 0xfe, 0xff, 0xff, 0xff]);
-        data.extend([0xab; 16]);
-        let err = read_transaction(&data).unwrap_err();
-        assert!(matches!(err, Error::Malformed(_)), "{err:?}");
-        assert_no_tool_name(&err);
+        assert_huge_length_prefix_is_refused(LEDGER_8_TAG);
     }
 
     #[test]
