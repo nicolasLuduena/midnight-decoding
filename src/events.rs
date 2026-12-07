@@ -226,9 +226,22 @@ mod tests {
 
     #[test]
     fn event_types_report_snake_case_names() {
-        assert_eq!(EventType::ShieldedSpend.name(), "shielded_spend");
-        assert_eq!(EventType::UnshieldedReceive.name(), "unshielded_receive");
-        assert_eq!(EventType::Paused.name(), "paused");
-        assert_eq!(EventType::Misc.name(), "misc");
+        let expected = [
+            (EventType::ShieldedSpend, "shielded_spend"),
+            (EventType::ShieldedReceive, "shielded_receive"),
+            (EventType::ShieldedMint, "shielded_mint"),
+            (EventType::ShieldedBurn, "shielded_burn"),
+            (EventType::UnshieldedSpend, "unshielded_spend"),
+            (EventType::UnshieldedReceive, "unshielded_receive"),
+            (EventType::UnshieldedMint, "unshielded_mint"),
+            (EventType::UnshieldedBurn, "unshielded_burn"),
+            (EventType::Paused, "paused"),
+            (EventType::Unpaused, "unpaused"),
+            (EventType::Misc, "misc"),
+        ];
+
+        for (event_type, name) in expected {
+            assert_eq!(event_type.name(), name);
+        }
     }
 }

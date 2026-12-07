@@ -3,7 +3,8 @@
 //! Upstream Midnight deserializers recurse with nesting depth and can panic on
 //! hostile or unexpected input. Running each decode on a dedicated thread with
 //! a large stack prevents overflowing the caller's stack and converts panics
-//! into [`Error::LedgerFailed`].
+//! into [`Error::LedgerFailed`]. Catching panics requires stack unwinding, so
+//! a binary built with `panic = "abort"` exits on an upstream panic instead.
 
 use std::any::Any;
 use std::thread;

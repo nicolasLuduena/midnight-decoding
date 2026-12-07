@@ -7,7 +7,7 @@
 //! crates walk them.
 
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use midnight_base_crypto::schnorr::{SigningKey, VerifyingKey};
 use midnight_coin_structure_v8 as coin_structure;
@@ -336,6 +336,25 @@ fn a_list_of_2_to_the_60_copies_of_one_coin_is_refused_quickly() {
     let (result, took) = timed_read(&hostile);
 
     assert!(refused(&result, TOO_MANY_NODES), "{:?}", result.map(|_| ()));
+    assert!(took < Duration::from_secs(2), "took {took:?}");
+}
+
+#[test]
+fn typed_decode_refuses_a_list_of_2_to_the_60_copies_of_one_coin_quickly() {
+    let hostile = with_copies(1 << 60);
+    assert!(hostile.len() < 16 * 1024, "{} bytes", hostile.len());
+
+    let start = Instant::now();
+    let result = midnight_decoding::typed::v8::decode_transaction(&hostile);
+    let took = start.elapsed();
+
+    let err = result.unwrap_err();
+    let message = err.to_string();
+    assert!(
+        message.contains("written-out node limit"),
+        "expected written-out node limit error, got {err:?}"
+    );
+    assert!(!message.to_lowercase().contains("oura"), "{err}");
     assert!(took < Duration::from_secs(2), "took {took:?}");
 }
 

@@ -72,3 +72,16 @@ jobs:
         with:
           shared-key: ci-test-${{ matrix.features.name }}
       - run: cargo test --locked ${{ matrix.features.args }}
+
+  doc:
+    name: Docs
+    runs-on: ubuntu-latest
+    env:
+      RUSTDOCFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.95
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci-doc
+      - run: cargo doc --no-deps --locked
