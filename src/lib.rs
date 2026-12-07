@@ -415,3 +415,7 @@ pub fn read_system_transaction_with_limits(
         }
     }
 }
+
+#[cfg(all(doctest, feature = "ledger-8", feature = "ledger-9"))]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
