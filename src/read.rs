@@ -633,8 +633,8 @@ struct Actions {
     /// Remaining bytes that may be hashed to compute deployment addresses.
     hash_bytes_left: usize,
     /// Remaining bytes that may be written when serializing deployment initial
-    /// states, tracked independently of `hash_bytes_left` so each deployment's
-    /// state is not charged twice against `max_hashed_bytes`.
+    /// states. It is a second budget of `max_hashed_bytes`, separate from
+    /// `hash_bytes_left`, so a deployment's state is charged once to each.
     state_bytes_left: usize,
     max_hashed_bytes: usize,
 }
@@ -789,8 +789,8 @@ impl Actions {
     }
 
     /// Serializes `deploy.initial_state` in the ledger's canonical tagged
-    /// format, bounded by its own `state_bytes_left` budget so the deployment's
-    /// state is not counted twice against `max_hashed_bytes`.
+    /// format, bounded by its own `state_bytes_left` budget (a second budget
+    /// of `max_hashed_bytes`, separate from the address-hashing budget).
     fn initial_state(&mut self, deploy: &ContractDeploy<DefaultDB>) -> Result<Vec<u8>, ReadError> {
         let mut writer = BoundedWriter::new(Vec::new(), &mut self.state_bytes_left);
 

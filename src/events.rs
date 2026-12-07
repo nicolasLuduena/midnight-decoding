@@ -30,9 +30,10 @@ pub enum ContractEvents {
     /// rather than typed contract events (Ledger 8). No events and no
     /// unreadable-log counts are reported.
     Untyped,
-    /// Events were left unread because the transaction's transcripts exceeded
-    /// the operation or logged-byte limits. The string explains which limit
-    /// was exceeded; the rest of the transaction is still returned.
+    /// Events were left unread because reading them would exceed a limit: the
+    /// transcript-operation limit, the logged-byte limit, or the byte budget
+    /// for entry point names repeated across events. The string explains which
+    /// limit was exceeded; the rest of the transaction is still returned.
     Refused(String),
 }
 
