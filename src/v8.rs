@@ -32,6 +32,7 @@ use onchain_runtime::state::{AlignedValueChecked, StateValue};
 use storage::DefaultDB;
 use storage::arena::TopoSortedNodes;
 
+use crate::contained::ReadError;
 use crate::events::Log;
 use crate::model::MaintenanceIrUpdate;
 use crate::{LedgerVersion, Limits, Transaction};
@@ -89,17 +90,20 @@ pub(crate) fn system_transaction_tag() -> std::borrow::Cow<'static, str> {
 }
 
 /// Deserializes a Ledger 8 transaction (including its tag) into the upstream
-/// type, first checking from the raw storage node graph that expanding shared
-/// subtrees stays within [`crate::DEFAULT_MAX_WRITTEN_OUT_NODES`].
-pub(crate) fn decode(bytes: &[u8]) -> Result<Full, String> {
+/// type, first checking that the raw storage node count stays within
+/// [`crate::DEFAULT_MAX_NODES`] and that expanding shared subtrees stays within
+/// [`crate::DEFAULT_MAX_WRITTEN_OUT_NODES`].
+pub(crate) fn decode(bytes: &[u8]) -> Result<Full, ReadError> {
+    read::check_node_limit(bytes, crate::DEFAULT_MAX_NODES)?;
     within_written_out_size(bytes, crate::DEFAULT_MAX_WRITTEN_OUT_NODES)?;
     read::decode(bytes)
 }
 
 /// Reads a Ledger 8 transaction (including its tag) within `limits`, first
-/// checking from the raw storage node graph that expanding shared subtrees
-/// stays within `limits.max_written_out_nodes`.
-pub(crate) fn read(bytes: &[u8], limits: Limits) -> Result<Transaction, String> {
+/// checking that the raw storage node count stays within `limits.max_nodes` and
+/// that expanding shared subtrees stays within `limits.max_written_out_nodes`.
+pub(crate) fn read(bytes: &[u8], limits: Limits) -> Result<Transaction, ReadError> {
+    read::check_node_limit(bytes, limits.max_nodes)?;
     within_written_out_size(bytes, limits.max_written_out_nodes)?;
     read::read(bytes, limits)
 }
@@ -110,7 +114,7 @@ pub(crate) fn read(bytes: &[u8], limits: Limits) -> Result<Transaction, String> 
 /// Because `TopoSortedNodes` lists every node's children before the node
 /// itself and places the root last, a single pass computes each node's
 /// written-out size from its children's sizes.
-fn within_written_out_size(bytes: &[u8], max_written_out_nodes: u64) -> Result<(), String> {
+fn within_written_out_size(bytes: &[u8], max_written_out_nodes: u64) -> Result<(), ReadError> {
     let (_, mut graph) =
         crate::tags::split_tag_and_body(bytes).ok_or("the bytes do not start with a tag")?;
 
@@ -133,10 +137,10 @@ fn within_written_out_size(bytes: &[u8], max_written_out_nodes: u64) -> Result<(
     }
 
     match written_out.last() {
-        Some(size) if *size > max_written_out_nodes => Err(format!(
+        Some(size) if *size > max_written_out_nodes => Err(ReadError::LimitExceeded(format!(
             "its storage nodes come to {size} written out in full, more than the \
              {max_written_out_nodes} written-out node limit"
-        )),
+        ))),
         _ => Ok(()),
     }
 }

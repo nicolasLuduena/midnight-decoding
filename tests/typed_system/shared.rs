@@ -111,7 +111,7 @@ fn read_item_limits_do_not_apply_to_typed_system_transaction_decode() {
 
     assert!(matches!(
         read_system_transaction(&bytes),
-        Err(Error::Malformed(_))
+        Err(Error::LimitExceeded(_))
     ));
 
     let decoded = typed_version::decode_system_transaction(&bytes).unwrap();

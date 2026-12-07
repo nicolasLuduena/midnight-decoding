@@ -50,6 +50,18 @@ pub const DEFAULT_MAX_TRANSCRIPT_OPS: usize = 1 << 20;
 /// transaction is still returned.
 pub const DEFAULT_MAX_LOGGED_BYTES: usize = DEFAULT_MAX_TRANSACTION_SIZE;
 
+/// Default maximum storage nodes in a serialized user transaction before
+/// decoding: 65,536.
+///
+/// A serialized user transaction is a `TopoSortedNodes` graph whose nodes
+/// upstream hashes and indexes in per-node tables before inspecting the
+/// transaction root. Real transactions need over 100 bytes per node (for
+/// example, 51 nodes in 8,339 bytes and 117 nodes in 12,586 bytes), so even a
+/// 4 MiB real transaction stays well below 65,536 nodes, whereas a hostile
+/// 4 MiB input can pack 800,000 tiny childless nodes. Ignored for system
+/// transactions, which do not use storage node graphs.
+pub const DEFAULT_MAX_NODES: usize = 65_536;
+
 /// Default maximum written-out storage nodes allowed in a Ledger 8 transaction
 /// graph before decoding, counting each node once for every place it appears:
 /// 1 Mi (1,048,576).
@@ -71,9 +83,12 @@ pub const DEFAULT_MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
 /// Note that the item, deployment-hashing, intent-hashing,
 /// transcript-operation, and logged-byte limits apply only to Read
 /// (`read_transaction`, `read_transaction_with_limits`,
-/// `read_system_transaction`, and `read_system_transaction_with_limits`). Typed decoding under `typed`
-/// enforces only the maximum transaction size limit and thread containment;
-/// walking the returned upstream types is the caller's responsibility.
+/// `read_system_transaction`, and `read_system_transaction_with_limits`). Typed
+/// decoding under `typed` enforces the maximum transaction size limit, thread
+/// containment, the default [`DEFAULT_MAX_NODES`] storage node limit on user
+/// transactions, and Ledger 8's [`DEFAULT_MAX_WRITTEN_OUT_NODES`] written-out
+/// node guard; walking the returned upstream types is the caller's
+/// responsibility.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// Maximum allowed length of the serialized transaction input, in bytes.
@@ -104,6 +119,13 @@ pub struct Limits {
     /// extract contract events. Exceeding this leaves events unread with a
     /// reason while still returning the rest of the transaction.
     pub max_logged_bytes: usize,
+    /// Maximum storage nodes allowed in a serialized user transaction's
+    /// `TopoSortedNodes` graph before upstream decoding runs.
+    ///
+    /// Checked from the node-list length prefix in the raw bytes before
+    /// upstream allocates per-node tables or hashes any node. Ignored for
+    /// system transactions, which do not use storage node graphs.
+    pub max_nodes: usize,
     /// Maximum written-out storage nodes allowed in a Ledger 8 transaction
     /// graph before decoding, counting each node once for every place it
     /// appears.
@@ -122,6 +144,7 @@ impl Default for Limits {
             max_intent_hash_bytes: DEFAULT_MAX_INTENT_HASH_BYTES,
             max_transcript_ops: DEFAULT_MAX_TRANSCRIPT_OPS,
             max_logged_bytes: DEFAULT_MAX_LOGGED_BYTES,
+            max_nodes: DEFAULT_MAX_NODES,
             max_written_out_nodes: DEFAULT_MAX_WRITTEN_OUT_NODES,
         }
     }

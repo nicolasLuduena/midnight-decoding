@@ -17,9 +17,11 @@
 //! - The `typed` module (available when at least one ledger feature is
 //!   enabled) hands back transactions and system transactions as the upstream
 //!   ledger's own Rust types per version and re-exports the pinned upstream
-//!   crates. Typed decode enforces the byte size limit and the same thread
-//!   containment as Read; the item limits in [`Limits`] apply only to Read,
-//!   and walking upstream types is the caller's responsibility.
+//!   crates. Typed decode enforces the byte size limit, the default storage
+//!   node count guard on user transactions (plus Ledger 8's written-out node
+//!   guard), and the same thread containment as Read; the item limits in
+//!   [`Limits`] apply only to Read, and walking upstream types is the caller's
+//!   responsibility.
 //! - Viewing-key matching (`ViewingKey`, available when at least one ledger
 //!   feature is enabled) finds the shielded outputs and transients of a read
 //!   [`Transaction`] that a 32-byte viewing key can decrypt, recovering each
@@ -53,8 +55,8 @@ mod viewing_key;
 pub use events::{ContractEvent, ContractEvents, EventType};
 pub use limits::{
     DEFAULT_MAX_HASHED_BYTES, DEFAULT_MAX_INTENT_HASH_BYTES, DEFAULT_MAX_ITEMS,
-    DEFAULT_MAX_LOGGED_BYTES, DEFAULT_MAX_TRANSACTION_SIZE, DEFAULT_MAX_TRANSCRIPT_OPS,
-    DEFAULT_MAX_WRITTEN_OUT_NODES, Limits,
+    DEFAULT_MAX_LOGGED_BYTES, DEFAULT_MAX_NODES, DEFAULT_MAX_TRANSACTION_SIZE,
+    DEFAULT_MAX_TRANSCRIPT_OPS, DEFAULT_MAX_WRITTEN_OUT_NODES, Limits,
 };
 pub use model::{
     ActionKind, Claim, ClaimKind, ContractAction, DustActions, DustRegistration, DustSpend, Intent,
@@ -182,8 +184,15 @@ pub enum Error {
         limit: usize,
     },
 
-    /// The bytes could not be deserialized or exceeded a structural limit
-    /// (such as item count, entry point name size, or deployment hash size).
+    /// The transaction exceeded a configured structural or resource limit
+    /// (such as storage node count, item count, entry point name size,
+    /// deployment hashing or initial-state size, intent hashing size, or
+    /// Ledger 8 written-out storage nodes).
+    #[error("the transaction exceeded a limit: {0}")]
+    LimitExceeded(String),
+
+    /// The bytes could not be deserialized or did not match the expected
+    /// payload kind.
     #[error("the transaction is malformed: {0}")]
     Malformed(String),
 
@@ -262,9 +271,12 @@ pub fn inspect(bytes: &[u8]) -> Result<Inspection, Error> {
 /// - [`Error::UnsupportedVersion`] if the tag is not known to this crate.
 /// - [`Error::VersionNotCompiledIn`] if the tag belongs to a known ledger
 ///   version whose Cargo feature was not enabled.
-/// - [`Error::Malformed`] if deserialization fails, a structural limit is
-///   exceeded, or the payload is a system transaction rather than a user
-///   transaction.
+/// - [`Error::LimitExceeded`] if the transaction exceeds a structural or
+///   resource limit in [`Limits`] (such as storage node count, item count,
+///   entry point name bytes, deployment hashing or initial-state bytes, intent
+///   hashing bytes, or Ledger 8 written-out storage nodes).
+/// - [`Error::Malformed`] if deserialization fails or the payload is a system
+///   transaction rather than a user transaction.
 /// - [`Error::LedgerFailed`] if the upstream ledger crate panics.
 /// - [`Error::Unavailable`] if the reader thread could not be started.
 ///
@@ -336,9 +348,10 @@ pub fn read_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tran
 /// - [`Error::UnsupportedVersion`] if the tag is not known to this crate.
 /// - [`Error::VersionNotCompiledIn`] if the tag belongs to a known ledger
 ///   version whose Cargo feature was not enabled.
-/// - [`Error::Malformed`] if deserialization fails, a list exceeds
-///   [`Limits::max_items`], or the payload is a user transaction rather than a
-///   system transaction.
+/// - [`Error::LimitExceeded`] if a list in the system transaction exceeds
+///   [`Limits::max_items`].
+/// - [`Error::Malformed`] if deserialization fails or the payload is a user
+///   transaction rather than a system transaction.
 /// - [`Error::LedgerFailed`] if the upstream ledger crate panics.
 /// - [`Error::Unavailable`] if the reader thread could not be started.
 ///

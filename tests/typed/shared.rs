@@ -162,10 +162,21 @@ fn truncated_and_garbage_bytes_are_malformed() {
     assert!(matches!(err, Error::Malformed(_)), "{err:?}");
     assert_no_tool_name(&err);
 
+    // One node without children claiming a billion bytes of data: passes the
+    // node-count guard and is refused as malformed.
     let mut garbage = OWN_PREFIX.as_bytes().to_vec();
-    garbage.extend([0xfe, 0xff, 0xff, 0xff]);
+    garbage.extend([0x04, 0x00, 0xfe, 0xff, 0xff, 0xff]);
     let err = typed_version::decode_transaction(&garbage).unwrap_err();
     assert!(matches!(err, Error::Malformed(_)), "{err:?}");
+    assert_no_tool_name(&err);
+
+    // A node-list prefix claiming roughly a billion nodes is refused before
+    // decoding by the storage node count limit.
+    let mut huge_nodes = OWN_PREFIX.as_bytes().to_vec();
+    huge_nodes.extend([0xfe, 0xff, 0xff, 0xff]);
+    let err = typed_version::decode_transaction(&huge_nodes).unwrap_err();
+    assert!(matches!(err, Error::LimitExceeded(_)), "{err:?}");
+    assert!(!err.is_retryable());
     assert_no_tool_name(&err);
 }
 
@@ -263,9 +274,10 @@ fn read_item_limits_do_not_apply_to_typed_decode() {
     // Read refuses it for exceeding DEFAULT_MAX_ITEMS.
     let read_err = read_transaction(&bytes).unwrap_err();
     assert!(
-        matches!(&read_err, Error::Malformed(reason) if reason.contains("more than")),
+        matches!(&read_err, Error::LimitExceeded(reason) if reason.contains("more than")),
         "{read_err:?}"
     );
+    assert!(!read_err.is_retryable());
 
     // Typed decode returns the upstream transaction; walking it is the
     // caller's responsibility.

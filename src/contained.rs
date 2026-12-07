@@ -17,12 +17,43 @@ use crate::Error;
 /// the upstream deserializer accepts without touching the caller's stack.
 pub(crate) const READER_STACK: usize = 64 << 20;
 
+/// Internal error returned by a reader running inside [`run_contained`].
+#[derive(Debug)]
+pub(crate) enum ReadError {
+    /// Deserialization or structural validation failed because the input bytes
+    /// are corrupt or invalid.
+    Malformed(String),
+    /// Reading stopped because the transaction crossed a configured limit.
+    LimitExceeded(String),
+}
+
+impl ReadError {
+    fn into_error(self) -> Error {
+        match self {
+            Self::Malformed(reason) => Error::Malformed(reason),
+            Self::LimitExceeded(reason) => Error::LimitExceeded(reason),
+        }
+    }
+}
+
+impl From<String> for ReadError {
+    fn from(reason: String) -> Self {
+        Self::Malformed(reason)
+    }
+}
+
+impl From<&str> for ReadError {
+    fn from(reason: &str) -> Self {
+        Self::Malformed(reason.to_string())
+    }
+}
+
 /// Runs `read` on a dedicated scoped thread with a `stack`-byte stack, turning
 /// panics into [`Error::LedgerFailed`] and thread spawn failures into
 /// [`Error::Unavailable`].
 pub(crate) fn run_contained<T: Send>(
     stack: usize,
-    read: impl FnOnce() -> Result<T, String> + Send,
+    read: impl FnOnce() -> Result<T, ReadError> + Send,
 ) -> Result<T, Error> {
     thread::scope(|scope| {
         let reader = thread::Builder::new()
@@ -34,7 +65,7 @@ pub(crate) fn run_contained<T: Send>(
             })?;
 
         match reader.join() {
-            Ok(result) => result.map_err(Error::Malformed),
+            Ok(result) => result.map_err(ReadError::into_error),
             Err(panic) => Err(Error::LedgerFailed(panic_message(panic.as_ref()))),
         }
     })
@@ -141,5 +172,36 @@ mod tests {
         );
         assert!(!err.is_retryable());
         assert!(!err.to_string().to_lowercase().contains("oura"), "{err}");
+    }
+
+    #[test]
+    fn run_contained_maps_read_error_variants_to_malformed_and_limit_exceeded() {
+        let malformed: Error = run_contained::<()>(READER_STACK, || {
+            Err(ReadError::from("unexpected trailing byte"))
+        })
+        .unwrap_err();
+        assert_eq!(
+            malformed,
+            Error::Malformed("unexpected trailing byte".into())
+        );
+        assert!(!malformed.is_retryable());
+
+        let malformed_owned: Error = run_contained::<()>(READER_STACK, || {
+            Err(ReadError::from(String::from("bad bytes")))
+        })
+        .unwrap_err();
+        assert_eq!(malformed_owned, Error::Malformed("bad bytes".into()));
+
+        let limit: Error = run_contained::<()>(READER_STACK, || {
+            Err(ReadError::LimitExceeded("too many items".into()))
+        })
+        .unwrap_err();
+        assert_eq!(limit, Error::LimitExceeded("too many items".into()));
+        assert!(!limit.is_retryable());
+        assert!(limit.to_string().contains("too many items"), "{limit}");
+        assert!(
+            !limit.to_string().to_lowercase().contains("oura"),
+            "{limit}"
+        );
     }
 }

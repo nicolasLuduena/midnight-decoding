@@ -45,7 +45,7 @@ Note that `info.hash` is the SHA-256 of the input bytes as given. For canonical 
 - every Dust spend and Dust registration (`dust_actions.spends`, `dust_actions.registrations`) with all non-proof, non-signature fields alongside the fee totals;
 - contract events (`contract_events`): Ledger 9 reports typed contract events as `ContractEvents::Read(_)`; Ledger 8 keeps logs untyped and reports `ContractEvents::Untyped`.
 
-Decoding runs on a dedicated thread with a 64 MiB stack and enforces limits on input size, item counts, deployment hashing and initial-state serialization, intent hashing, Ledger 8 written-out storage nodes, transcript operations, and logged bytes. Use `read_transaction_with_limits` to pass custom `Limits`.
+Decoding runs on a dedicated thread with a 64 MiB stack and enforces limits on input size, storage node counts, item counts, deployment hashing and initial-state serialization, intent hashing, Ledger 8 written-out storage nodes, transcript operations, and logged bytes. Exceeding the size limit returns `Error::TooLarge`, exceeding a structural or resource limit returns `Error::LimitExceeded` (distinct from `Error::Malformed` for corrupt bytes), and exceeding event limits returns the transaction with `ContractEvents::Refused`. Use `read_transaction_with_limits` to pass custom `Limits`.
 
 ```rust
 use midnight_decoding::{ContractEvents, Limits, read_transaction, read_transaction_with_limits};
@@ -156,7 +156,7 @@ When a tool needs capabilities the neutral model leaves out (such as applying tr
 
 - Shared upstream crates (`midnight_base_crypto`, `midnight_serialize`, `midnight_storage_core`) are re-exported once at `midnight_decoding::typed`.
 - Each compiled-in ledger version has its own module (`typed::v8` behind `ledger-8`, `typed::v9` behind `ledger-9`) with its fully instantiated `Transaction` and `SystemTransaction` types, `decode_transaction`, `decode_transaction_with_max_size`, `decode_system_transaction`, `decode_system_transaction_with_max_size`, and re-exports of every upstream crate for that version.
-- Typed decode enforces the byte size limit and runs on the same dedicated 64 MiB stack thread as Read. The item, hashing, transcript, and logged-byte limits in `Limits` apply only to Read; walking upstream types is the caller's responsibility.
+- Typed decode enforces the byte size limit (`Error::TooLarge`), the default `DEFAULT_MAX_NODES` storage node count guard on user transactions and Ledger 8's written-out storage-node guard (`Error::LimitExceeded`), and runs on the same dedicated 64 MiB stack thread as Read. The item, hashing, transcript, and logged-byte limits in `Limits` apply only to Read; walking upstream types is the caller's responsibility.
 
 ```rust
 use midnight_decoding::typed::midnight_base_crypto::hash::HashOutput;
