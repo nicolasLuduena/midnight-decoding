@@ -240,29 +240,42 @@ pub struct MaintenanceUpdate {
     /// Monotonic maintenance counter required by the contract's current
     /// maintenance authority to prevent replay.
     pub counter: u32,
-    /// Whether this update replaces the contract's maintenance authority.
-    pub replaces_authority: bool,
-    /// Entry points that gain a verifier key in this update, in update order.
-    /// Each entry is `Some(name)` when the entry point identifier is valid
-    /// UTF-8 without control characters, or `None` for non-text identifiers.
-    pub verifier_keys_inserted: Vec<Option<String>>,
-    /// Entry points that lose a verifier key in this update, in update order.
-    /// Each entry is `Some(name)` when the entry point identifier is valid
-    /// UTF-8 without control characters, or `None` for non-text identifiers.
-    pub verifier_keys_removed: Vec<Option<String>>,
-    /// Entry points that gain IR in this update, in update order. Each entry is
-    /// `Some(name)` when the entry point identifier is valid UTF-8 without
-    /// control characters, or `None` for non-text identifiers. IR updates exist
-    /// from Ledger 9 on and this list is always empty for Ledger 8.
-    pub ir_inserted: Vec<Option<String>>,
-    /// Entry points that lose IR in this update, in update order. Each entry is
-    /// `Some(name)` when the entry point identifier is valid UTF-8 without
-    /// control characters, or `None` for non-text identifiers. IR updates exist
-    /// from Ledger 9 on and this list is always empty for Ledger 8.
-    pub ir_removed: Vec<Option<String>>,
-    /// Number of sub-updates in this maintenance update of a kind this crate
-    /// does not recognize.
-    pub unknown_updates: u32,
+    /// The update's changes, in the order the ledger applies them.
+    pub changes: Vec<MaintenanceChange>,
+}
+
+/// One change declared inside a [`MaintenanceUpdate`].
+///
+/// For entry-point variants, `entry_point` is `Some(name)` when the identifier
+/// is valid UTF-8 without control characters, or `None` for non-text
+/// identifiers. More variants may be added in later versions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MaintenanceChange {
+    /// Replaces the contract's maintenance authority.
+    ReplaceAuthority,
+    /// Inserts a verifier key for an entry point.
+    VerifierKeyInsert {
+        /// Entry point name, or `None` for non-text identifiers.
+        entry_point: Option<String>,
+    },
+    /// Removes a verifier key for an entry point.
+    VerifierKeyRemove {
+        /// Entry point name, or `None` for non-text identifiers.
+        entry_point: Option<String>,
+    },
+    /// Inserts IR for an entry point (from Ledger 9 on).
+    IrInsert {
+        /// Entry point name, or `None` for non-text identifiers.
+        entry_point: Option<String>,
+    },
+    /// Removes IR for an entry point (from Ledger 9 on).
+    IrRemove {
+        /// Entry point name, or `None` for non-text identifiers.
+        entry_point: Option<String>,
+    },
+    /// A sub-update of a kind this crate does not recognize.
+    Unknown,
 }
 
 /// An unshielded coin spent by an intent.
@@ -481,17 +494,6 @@ pub struct DustRegistration {
     /// Maximum fee in SPECK allowed to be paid from unclaimed Dust generated
     /// by this registration's backing Night.
     pub allow_fee_payment: u128,
-}
-
-/// Version-specific IR maintenance sub-update recognized by a ledger version's
-/// `map_version_specific_update` hook.
-#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
-#[cfg_attr(not(feature = "ledger-9"), allow(dead_code))]
-pub(crate) enum MaintenanceIrUpdate<'a> {
-    /// IR inserted for the given raw entry point bytes.
-    Insert(&'a [u8]),
-    /// IR removed for the given raw entry point bytes.
-    Remove(&'a [u8]),
 }
 
 /// Converts raw entry point bytes into a string when they are valid UTF-8

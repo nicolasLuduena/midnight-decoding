@@ -43,7 +43,7 @@ Note that `info.hash` is the SHA-256 of the input bytes as given. For canonical 
 
 - transaction hash as computed by the ledger, ledger version, kind and reward-claim details, earliest time to live, and wallet-facing transaction `identifiers`;
 - every intent (`intents`) with its segment, ledger-computed intent hash, and time to live;
-- every contract action (`contract_actions`), including call entry points, deployed contract addresses and tagged serialized initial state, and maintenance update changes (authority replacement, inserted/removed verifier keys and IR, and count of unrecognized updates);
+- every contract action (`contract_actions`), including call entry points, deployed contract addresses and tagged serialized initial state, and maintenance update changes in ledger order (authority replacements, inserted/removed verifier keys and IR, and unrecognized updates);
 - every unshielded input and created unshielded output (`unshielded_inputs`, `unshielded_outputs`), each carrying the `intent_hash` and `output_no` the ledger knows the coin by;
 - every shielded offer (`shielded_offers`) with its inputs (nullifiers, contract if any), outputs (commitments, contract if any, tagged ciphertexts if any), transients, declared value deltas per token type, and counts;
 - every Dust spend and Dust registration (`dust_actions.spends`, `dust_actions.registrations`) with all non-proof, non-signature fields alongside the fee totals;
@@ -292,7 +292,7 @@ When a new Midnight ledger version (such as Ledger 10) is released, follow these
    - Wire dispatch for `LedgerVersion::V<N>` in `read_transaction_with_limits` and `read_system_transaction_with_limits` in `src/lib.rs`.
    - Create `src/viewing_key/v<N>.rs` (providing `coin_structure`, `transient_crypto`, and `zswap` for `src/viewing_key/shared.rs`) and wire it into `src/viewing_key.rs` (module declaration, `ViewingKey::from_bytes` validation, and `ViewingKey::match_with_owner` dispatch).
    - Add `typed::v<N>` (transaction and system transaction type aliases, decode functions, upstream crate re-exports, and a panic-containment test case) in `src/typed.rs`.
-   - Update feature gates mentioning compiled-in ledger versions across `src/contained.rs` (`catch_panic`), `src/events.rs` (`Logged` and `Log`), `src/model.rs` (`MaintenanceIrUpdate` and `entry_point_name`), `src/read_system.rs`, `src/tags.rs` (`ExpectedPayload::Exact`), `src/viewing_key.rs`, `src/typed.rs`, and `src/lib.rs`.
+   - Update feature gates mentioning compiled-in ledger versions across `src/contained.rs` (`catch_panic`), `src/events.rs` (`Logged` and `Log`), `src/model.rs` (`entry_point_name`), `src/read_system.rs`, `src/tags.rs` (`ExpectedPayload::Exact`), `src/viewing_key.rs`, `src/typed.rs`, and `src/lib.rs`.
 5. **Add real fixtures and tests**:
    - Store a real serialized transaction fixture under `tests/fixtures/` (documented in `tests/fixtures/README.md`) and add a loader for it in `tests/common/mod.rs`.
    - Add `inspect` and `read_transaction` tests in `tests/inspect.rs` and `tests/read.rs` (updating helper feature gates, adding a `#[cfg(not(feature = "ledger-<N>"))]` test for `Error::VersionNotCompiledIn`, hostile-input tests, and cross-version dispatch tests).

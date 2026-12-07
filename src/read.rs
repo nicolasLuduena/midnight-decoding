@@ -41,11 +41,11 @@ use super::{
 };
 use crate::contained::ReadError;
 use crate::events::{Log, Logged};
-use crate::model::{MaintenanceIrUpdate, entry_point_name};
+use crate::model::entry_point_name;
 use crate::{
     ActionKind, Claim, ClaimKind, ContractAction, ContractEvent, ContractEvents, DustActions,
-    DustRegistration, DustSpend, Intent, Limits, MaintenanceUpdate, Part, ShieldedDelta,
-    ShieldedInput, ShieldedOffer, ShieldedOutput, ShieldedTransient, Transaction,
+    DustRegistration, DustSpend, Intent, Limits, MaintenanceChange, MaintenanceUpdate, Part,
+    ShieldedDelta, ShieldedInput, ShieldedOffer, ShieldedOutput, ShieldedTransient, Transaction,
     TransactionIdentifier, TransactionKind, UnshieldedInput, UnshieldedOutput,
 };
 
@@ -668,43 +668,33 @@ impl Actions {
         &mut self,
         update: &LedgerMaintenanceUpdate<DefaultDB>,
     ) -> Result<MaintenanceUpdate, ReadError> {
-        let mut replaces_authority = false;
-        let mut verifier_keys_inserted = vec![];
-        let mut verifier_keys_removed = vec![];
-        let mut ir_inserted = vec![];
-        let mut ir_removed = vec![];
-        let mut unknown_updates = 0u32;
+        let mut changes = Vec::with_capacity(update.updates.len());
 
         for single in update.updates.iter_deref() {
-            match single {
-                SingleUpdate::ReplaceAuthority(_) => replaces_authority = true,
+            let change = match single {
+                SingleUpdate::ReplaceAuthority(_) => MaintenanceChange::ReplaceAuthority,
                 SingleUpdate::VerifierKeyInsert(entry_point, _) => {
-                    verifier_keys_inserted.push(self.take_entry_point_name(entry_point.as_ref())?);
+                    MaintenanceChange::VerifierKeyInsert {
+                        entry_point: self.take_entry_point_name(entry_point.as_ref())?,
+                    }
                 }
                 SingleUpdate::VerifierKeyRemove(entry_point, _) => {
-                    verifier_keys_removed.push(self.take_entry_point_name(entry_point.as_ref())?);
+                    MaintenanceChange::VerifierKeyRemove {
+                        entry_point: self.take_entry_point_name(entry_point.as_ref())?,
+                    }
                 }
                 #[allow(unreachable_patterns)]
-                other => match map_version_specific_update(other) {
-                    Some(MaintenanceIrUpdate::Insert(entry_point)) => {
-                        ir_inserted.push(self.take_entry_point_name(entry_point)?);
-                    }
-                    Some(MaintenanceIrUpdate::Remove(entry_point)) => {
-                        ir_removed.push(self.take_entry_point_name(entry_point)?);
-                    }
-                    None => unknown_updates = unknown_updates.saturating_add(1),
-                },
-            }
+                other => {
+                    map_version_specific_update(other, |name| self.take_entry_point_name(name))?
+                        .unwrap_or(MaintenanceChange::Unknown)
+                }
+            };
+            changes.push(change);
         }
 
         Ok(MaintenanceUpdate {
             counter: update.counter,
-            replaces_authority,
-            verifier_keys_inserted,
-            verifier_keys_removed,
-            ir_inserted,
-            ir_removed,
-            unknown_updates,
+            changes,
         })
     }
 

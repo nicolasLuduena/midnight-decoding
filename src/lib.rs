@@ -60,9 +60,9 @@ pub use limits::{
 };
 pub use model::{
     ActionKind, Claim, ClaimKind, ContractAction, DustActions, DustRegistration, DustSpend, Intent,
-    MaintenanceUpdate, Part, ShieldedDelta, ShieldedInput, ShieldedOffer, ShieldedOutput,
-    ShieldedTransient, Transaction, TransactionIdentifier, TransactionKind, UnshieldedInput,
-    UnshieldedOutput,
+    MaintenanceChange, MaintenanceUpdate, Part, ShieldedDelta, ShieldedInput, ShieldedOffer,
+    ShieldedOutput, ShieldedTransient, Transaction, TransactionIdentifier, TransactionKind,
+    UnshieldedInput, UnshieldedOutput,
 };
 pub use system::{
     CNightGeneratesDustActionType, CNightGeneratesDustEvent, ShieldedOutputInstruction,

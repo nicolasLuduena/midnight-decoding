@@ -8,7 +8,7 @@ use midnight_base_crypto::signatures::SigningKey;
 use midnight_coin_structure as coin_structure;
 use midnight_decoding::{
     ActionKind, ContractAction, ContractEvent, ContractEvents, DEFAULT_MAX_TRANSACTION_SIZE,
-    DEFAULT_MAX_TRANSCRIPT_OPS, EventType, LedgerVersion, Limits,
+    DEFAULT_MAX_TRANSCRIPT_OPS, EventType, LedgerVersion, Limits, MaintenanceChange,
     MaintenanceUpdate as ReadMaintenanceUpdate, Part, Transaction, read_transaction_with_limits,
 };
 use midnight_ledger_v9 as ledger;
@@ -18,9 +18,11 @@ use midnight_transient_crypto as transient_crypto;
 use midnight_zswap as zswap;
 
 use coin_structure::contract::ContractAddress;
-use ledger::structure::{MaintenanceUpdate, SignatureVerifyingKey, SingleUpdate};
+use ledger::structure::{
+    ContractOperationVersion, MaintenanceUpdate, SignatureVerifyingKey, SingleUpdate,
+};
 use onchain_runtime::ops::{Op, VersionedLogItem};
-use onchain_runtime::state::StateValue;
+use onchain_runtime::state::{ContractState, StateValue};
 use onchain_runtime::test_utilities::run_program;
 use onchain_runtime::vm_value::{ValueStrength, VmValue};
 use storage::DefaultDB;
@@ -132,14 +134,83 @@ fn a_ledger_9_maintenance_update_reports_ir_inserts_and_removals() {
             initial_state: None,
             maintenance_update: Some(ReadMaintenanceUpdate {
                 counter: 5,
-                replaces_authority: false,
-                verifier_keys_inserted: vec![Some("vk_ep".into())],
-                verifier_keys_removed: vec![],
-                ir_inserted: vec![Some("new_ir".into()), None, Some("second_ir".into())],
-                ir_removed: vec![Some("old_ir".into()), None],
-                unknown_updates: 0,
+                changes: vec![
+                    MaintenanceChange::IrRemove {
+                        entry_point: Some("old_ir".into()),
+                    },
+                    MaintenanceChange::VerifierKeyInsert {
+                        entry_point: Some("vk_ep".into()),
+                    },
+                    MaintenanceChange::IrInsert {
+                        entry_point: Some("new_ir".into()),
+                    },
+                    MaintenanceChange::IrInsert { entry_point: None },
+                    MaintenanceChange::IrRemove { entry_point: None },
+                    MaintenanceChange::IrInsert {
+                        entry_point: Some("second_ir".into()),
+                    },
+                ],
             }),
         }]
+    );
+}
+
+#[test]
+fn a_ledger_9_maintenance_update_preserves_interleaved_ir_and_key_order() {
+    let authority = || ContractState::<DefaultDB>::default().maintenance_authority;
+    let maintain = MaintenanceUpdate {
+        address: ContractAddress(hash(10)),
+        updates: vec![
+            SingleUpdate::VerifierKeyRemove(b"key_a".to_vec().into(), ContractOperationVersion::V3),
+            SingleUpdate::IrRemove(b"ir_a".to_vec().into()),
+            SingleUpdate::VerifierKeyInsert(b"key_b".to_vec().into(), dummy_verifier_key()),
+            SingleUpdate::ReplaceAuthority(authority()),
+            SingleUpdate::IrInsert(b"ir_b".to_vec().into(), vec![1u8, 2].into()),
+            SingleUpdate::VerifierKeyRemove(b"key_c".to_vec().into(), ContractOperationVersion::V3),
+            SingleUpdate::IrRemove(b"ir_c".to_vec().into()),
+            SingleUpdate::ReplaceAuthority(authority()),
+            SingleUpdate::IrInsert(b"ir_d".to_vec().into(), vec![3u8, 4].into()),
+        ]
+        .into(),
+        counter: 8,
+        signatures: Array::new(),
+    };
+
+    let tx = read(with_intent(|intent| {
+        intent.actions = Array::from(vec![Action::Maintain(maintain.clone())]);
+    }))
+    .unwrap();
+
+    assert_eq!(
+        tx.contract_actions[0].maintenance_update,
+        Some(ReadMaintenanceUpdate {
+            counter: 8,
+            changes: vec![
+                MaintenanceChange::VerifierKeyRemove {
+                    entry_point: Some("key_a".into()),
+                },
+                MaintenanceChange::IrRemove {
+                    entry_point: Some("ir_a".into()),
+                },
+                MaintenanceChange::VerifierKeyInsert {
+                    entry_point: Some("key_b".into()),
+                },
+                MaintenanceChange::ReplaceAuthority,
+                MaintenanceChange::IrInsert {
+                    entry_point: Some("ir_b".into()),
+                },
+                MaintenanceChange::VerifierKeyRemove {
+                    entry_point: Some("key_c".into()),
+                },
+                MaintenanceChange::IrRemove {
+                    entry_point: Some("ir_c".into()),
+                },
+                MaintenanceChange::ReplaceAuthority,
+                MaintenanceChange::IrInsert {
+                    entry_point: Some("ir_d".into()),
+                },
+            ],
+        })
     );
 }
 

@@ -18,9 +18,9 @@ use onchain_runtime::state::{AlignedValueChecked, StateValue};
 use onchain_runtime::vm::{MAX_LOG_SIZE, run_program};
 use storage::DefaultDB;
 
-use crate::LedgerVersion;
+use crate::contained::ReadError;
 use crate::events::{EventType, Log, Logged};
-use crate::model::MaintenanceIrUpdate;
+use crate::{LedgerVersion, MaintenanceChange};
 
 /// Signature type for Ledger 9 transactions (Schnorr or ECDSA).
 type Signature = ledger::structure::Signature;
@@ -52,15 +52,20 @@ fn write_intent_hash_data(
 /// Maps Ledger 9-specific maintenance sub-updates (`IrInsert` and `IrRemove`).
 fn map_version_specific_update(
     update: &ledger::structure::SingleUpdate,
-) -> Option<MaintenanceIrUpdate<'_>> {
+    mut take_name: impl FnMut(&[u8]) -> Result<Option<String>, ReadError>,
+) -> Result<Option<MaintenanceChange>, ReadError> {
     match update {
         ledger::structure::SingleUpdate::IrInsert(entry_point, _) => {
-            Some(MaintenanceIrUpdate::Insert(entry_point.as_ref()))
+            Ok(Some(MaintenanceChange::IrInsert {
+                entry_point: take_name(entry_point.as_ref())?,
+            }))
         }
         ledger::structure::SingleUpdate::IrRemove(entry_point) => {
-            Some(MaintenanceIrUpdate::Remove(entry_point.as_ref()))
+            Ok(Some(MaintenanceChange::IrRemove {
+                entry_point: take_name(entry_point.as_ref())?,
+            }))
         }
-        _ => None,
+        _ => Ok(None),
     }
 }
 
