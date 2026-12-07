@@ -2,6 +2,12 @@
 
 /// Default maximum transaction size in bytes: 4 MiB, four times the 1 MiB
 /// transaction limit Midnight launches with.
+///
+/// Used by [`crate::read_transaction`], [`crate::read_system_transaction`],
+/// `typed::v8::decode_transaction`, `typed::v8::decode_system_transaction`,
+/// `typed::v9::decode_transaction`, and `typed::v9::decode_system_transaction`.
+/// Typed decode's `*_with_max_size` functions let callers override this byte
+/// limit.
 pub const DEFAULT_MAX_TRANSACTION_SIZE: usize = 4 << 20;
 
 /// Default maximum total items in a single transaction: 10,000.
@@ -60,6 +66,16 @@ pub const DEFAULT_MAX_LOGGED_BYTES: usize = DEFAULT_MAX_TRANSACTION_SIZE;
 /// 4 MiB real transaction stays well below 65,536 nodes, whereas a hostile
 /// 4 MiB input can pack 800,000 tiny childless nodes. Ignored for system
 /// transactions, which do not use storage node graphs.
+///
+/// For Read ([`crate::read_transaction_with_limits`]), callers can configure
+/// this bound via [`Limits::max_nodes`]. Typed user-transaction decoders
+/// (`typed::v8::decode_transaction`,
+/// `typed::v8::decode_transaction_with_max_size`,
+/// `typed::v9::decode_transaction`, and
+/// `typed::v9::decode_transaction_with_max_size`) always enforce this constant
+/// as a fixed, non-configurable guard and return
+/// [`crate::Error::LimitExceeded`] if exceeded; typed system-transaction
+/// decoders do not check it.
 pub const DEFAULT_MAX_NODES: usize = 65_536;
 
 /// Default maximum written-out storage nodes allowed in a Ledger 8 transaction
@@ -70,6 +86,14 @@ pub const DEFAULT_MAX_NODES: usize = 65_536;
 /// shared subtrees, so the reader counts total written-out nodes from the raw
 /// node graph before passing bytes to upstream. Ignored for Ledger 9
 /// transactions and for system transactions.
+///
+/// For Read ([`crate::read_transaction_with_limits`]), callers can configure
+/// this bound via [`Limits::max_written_out_nodes`]. Typed Ledger 8
+/// user-transaction decoders (`typed::v8::decode_transaction` and
+/// `typed::v8::decode_transaction_with_max_size`) always enforce this constant
+/// as a fixed, non-configurable guard and return
+/// [`crate::Error::LimitExceeded`] if exceeded; typed Ledger 9 decoders and
+/// typed system-transaction decoders do not check it.
 pub const DEFAULT_MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
 
 /// Bounds enforced when reading a transaction or system transaction from
@@ -82,15 +106,23 @@ pub const DEFAULT_MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
 /// later versions, so start from [`Limits::default`] and modify fields rather
 /// than writing a struct literal.
 ///
-/// Note that the item, deployment-hashing, intent-hashing,
-/// transcript-operation, and logged-byte limits apply only to Read
-/// (`read_transaction`, `read_transaction_with_limits`,
-/// `read_system_transaction`, and `read_system_transaction_with_limits`). Typed
-/// decoding under `typed` enforces the maximum transaction size limit, thread
-/// containment, the default [`DEFAULT_MAX_NODES`] storage node limit on user
-/// transactions, and Ledger 8's [`DEFAULT_MAX_WRITTEN_OUT_NODES`] written-out
-/// node guard; walking the returned upstream types is the caller's
-/// responsibility.
+/// [`Limits`] applies only to Read ([`crate::read_transaction`],
+/// [`crate::read_transaction_with_limits`], [`crate::read_system_transaction`],
+/// and [`crate::read_system_transaction_with_limits`]). Typed decoding under
+/// `typed` does not accept [`Limits`]:
+///
+/// - All typed decoders enforce the byte size limit
+///   ([`DEFAULT_MAX_TRANSACTION_SIZE`], or a caller-supplied `max_size` via
+///   `*_with_max_size`) and run on the dedicated 64 MiB stack thread.
+/// - Typed user-transaction decoders (`typed::v8::decode_transaction*` and
+///   `typed::v9::decode_transaction*`) also enforce fixed, non-configurable
+///   pre-decode guards: [`DEFAULT_MAX_NODES`] for both versions and, for
+///   Ledger 8, [`DEFAULT_MAX_WRITTEN_OUT_NODES`].
+/// - Typed system-transaction decoders enforce no storage-node guards and no
+///   item limit.
+/// - The item, entry-point name, deployment-hashing, intent-hashing,
+///   transcript-operation, and logged-byte limits apply only to Read; walking
+///   returned upstream types is the caller's responsibility.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Limits {
@@ -127,14 +159,18 @@ pub struct Limits {
     ///
     /// Checked from the node-list length prefix in the raw bytes before
     /// upstream allocates per-node tables or hashes any node. Ignored for
-    /// system transactions, which do not use storage node graphs.
+    /// system transactions, which do not use storage node graphs. Typed
+    /// user-transaction decoders always enforce the fixed [`DEFAULT_MAX_NODES`]
+    /// bound instead.
     pub max_nodes: usize,
     /// Maximum written-out storage nodes allowed in a Ledger 8 transaction
     /// graph before decoding, counting each node once for every place it
     /// appears.
     ///
     /// Applies when reading Ledger 8 transactions; ignored for Ledger 9
-    /// transactions and for system transactions.
+    /// transactions and for system transactions. Typed Ledger 8
+    /// user-transaction decoders always enforce the fixed
+    /// [`DEFAULT_MAX_WRITTEN_OUT_NODES`] bound instead.
     pub max_written_out_nodes: u64,
 }
 
