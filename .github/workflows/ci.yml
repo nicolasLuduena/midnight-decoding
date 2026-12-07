@@ -34,12 +34,18 @@ jobs:
         features:
           - name: no-default-features
             args: --no-default-features
+          - name: block
+            args: --no-default-features --features block
           - name: ledger-8
             args: --no-default-features --features ledger-8
           - name: ledger-9
             args: --no-default-features --features ledger-9
           - name: default
             args: ""
+          - name: all-features
+            args: --all-features
+          - name: midnight-node
+            args: -p midnight-node
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.95
@@ -59,12 +65,18 @@ jobs:
         features:
           - name: no-default-features
             args: --no-default-features
+          - name: block
+            args: --no-default-features --features block
           - name: ledger-8
             args: --no-default-features --features ledger-8
           - name: ledger-9
             args: --no-default-features --features ledger-9
           - name: default
             args: ""
+          - name: all-features
+            args: --all-features
+          - name: midnight-node
+            args: -p midnight-node
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.95
@@ -84,4 +96,4 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: ci-doc
-      - run: cargo doc --no-deps --locked
+      - run: cargo doc --no-deps --locked --workspace --all-features

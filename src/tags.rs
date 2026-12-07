@@ -48,13 +48,15 @@ pub(crate) fn split_tag_and_body(bytes: &[u8]) -> Option<(&str, &[u8])> {
     if end == 0 {
         return None;
     }
+    let (tag_bytes, after_tag) = rest.split_at_checked(end)?;
+    let body = after_tag.strip_prefix(b":")?;
     // Real tags are printable ASCII. Refusing everything else keeps terminal
     // escapes and invisible or direction-changing Unicode out of logs.
-    if !rest[..end].iter().all(|byte| matches!(byte, b' '..=b'~')) {
+    if !tag_bytes.iter().all(|byte| matches!(byte, b' '..=b'~')) {
         return None;
     }
-    let tag = std::str::from_utf8(&rest[..end]).ok()?;
-    Some((tag, &rest[end + 1..]))
+    let tag = std::str::from_utf8(tag_bytes).ok()?;
+    Some((tag, body))
 }
 
 /// Splits the serialization tag at the front of `bytes`, returning the tag

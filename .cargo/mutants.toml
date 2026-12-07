@@ -1,0 +1,24 @@
+# Mutation testing configuration for `midnight-decoding` (Layer B desktop suite).
+#
+# Run incrementally against the branch diff via:
+#   ./scripts/verify-heavy.sh mutants
+# Or against the full crate via:
+#   ./scripts/verify-heavy.sh mutants --all-mutants
+
+# Compile all crate features (`ledger-8`, `ledger-9`, `block`) so mutants in
+# feature-gated modules such as `src/block/*` are built and tested rather than
+# silently skipped.
+all_features = true
+additional_cargo_args = ["--locked"]
+cap_lints = true
+
+# Exclude test-only modules living under `src/`.
+exclude_globs = [
+    "src/version_symmetry.rs",
+]
+
+# Upstream ledger deserialization tests decode real transactions; give mutants
+# generous headroom over baseline test runtime so slow builds or valid slow
+# paths do not spuriously time out.
+timeout_multiplier = 3.0
+minimum_test_timeout = 30.0

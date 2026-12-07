@@ -1,0 +1,421 @@
+//! A JSON-RPC client for a Midnight node, over a single WebSocket connection.
+//!
+//! Requests and the head subscription (`chain_subscribeNewHeads` or
+//! `chain_subscribeFinalizedHeads`) share the connection. Only the newest head
+//! announced is kept: intermediate blocks are reached through parent hashes or
+//! by height, so heads that pile up during catch-up cost nothing.
+
+use std::sync::Once;
+use std::time::Duration;
+
+use futures_util::{FutureExt, SinkExt, StreamExt};
+use midnight_decoding::block::{Block, Hash, Header, hex_hash, json_hash};
+use serde_json::{Value, json};
+use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+
+use crate::Error;
+
+/// How long the WebSocket handshake may take.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// How long the answer to a single RPC request may take.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long to wait for a new head before treating the connection as dead.
+const HEAD_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Notification method sent by `chain_subscribeNewHeads`.
+const NEW_HEAD: &str = "chain_newHead";
+
+/// Notification method sent by `chain_subscribeFinalizedHeads`.
+const FINALIZED_HEAD: &str = "chain_finalizedHead";
+
+/// The storage key of `System.Events`: `twox128("System") ++ twox128("Events")`.
+pub const EVENTS_STORAGE_KEY: &str =
+    "0x26aa394eea5630e07c48ae0c9558cef780d41e5e16056765bc8461851072c9d7";
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+static INSTALL_TLS_PROVIDER: Once = Once::new();
+
+fn ensure_tls_provider() {
+    INSTALL_TLS_PROVIDER.call_once(|| {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    });
+}
+
+/// Timeouts applied to a [`Client`] connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timeouts {
+    /// Maximum duration of the WebSocket handshake.
+    pub connect: Duration,
+    /// Maximum duration to wait for an RPC response.
+    pub answer: Duration,
+    /// Maximum duration to wait for the next subscribed head notification.
+    pub head: Duration,
+}
+
+impl Default for Timeouts {
+    fn default() -> Self {
+        Self {
+            connect: CONNECT_TIMEOUT,
+            answer: ANSWER_TIMEOUT,
+            head: HEAD_TIMEOUT,
+        }
+    }
+}
+
+/// A JSON-RPC over WebSocket client for a Midnight Substrate node.
+pub struct Client {
+    socket: Socket,
+    next_id: u64,
+    timeouts: Timeouts,
+    /// Notification method currently subscribed to (`chain_newHead` or
+    /// `chain_finalizedHead`).
+    head_method: &'static str,
+    /// The newest head announced by the node and not yet taken.
+    head: Option<Header>,
+}
+
+fn lost(reason: impl std::fmt::Display) -> Error {
+    Error::Connection(reason.to_string())
+}
+
+impl Client {
+    /// Connects to a Midnight node at a `ws://` or `wss://` URL using default
+    /// [`Timeouts`].
+    pub async fn connect(url: &str) -> Result<Self, Error> {
+        Self::connect_with_timeouts(url, Timeouts::default()).await
+    }
+
+    /// Connects to a Midnight node at a `ws://` or `wss://` URL with custom
+    /// [`Timeouts`].
+    pub async fn connect_with_timeouts(url: &str, timeouts: Timeouts) -> Result<Self, Error> {
+        ensure_tls_provider();
+
+        let (socket, _) =
+            tokio::time::timeout(timeouts.connect, tokio_tungstenite::connect_async(url))
+                .await
+                .map_err(|_| lost(format!("timed out connecting to {url}")))?
+                .map_err(lost)?;
+
+        Ok(Self {
+            socket,
+            next_id: 1,
+            timeouts,
+            head_method: NEW_HEAD,
+            head: None,
+        })
+    }
+
+    /// Subscribes to every new best head via `chain_subscribeNewHeads`.
+    pub async fn subscribe_new_heads(&mut self) -> Result<(), Error> {
+        self.head_method = NEW_HEAD;
+        self.head = None;
+        self.call("chain_subscribeNewHeads", json!([])).await?;
+        Ok(())
+    }
+
+    /// Subscribes to finalized heads only via `chain_subscribeFinalizedHeads`.
+    pub async fn subscribe_finalized_heads(&mut self) -> Result<(), Error> {
+        self.head_method = FINALIZED_HEAD;
+        self.head = None;
+        self.call("chain_subscribeFinalizedHeads", json!([]))
+            .await?;
+        Ok(())
+    }
+
+    /// Returns the newest announced head not yet taken, waiting for one if
+    /// none has arrived yet.
+    pub async fn next_head(&mut self) -> Result<Header, Error> {
+        loop {
+            if let Some(head) = self.newest_head()? {
+                return Ok(head);
+            }
+
+            let message = tokio::time::timeout(self.timeouts.head, self.receive())
+                .await
+                .map_err(|_| lost("the node announced no new head for too long"))??;
+
+            self.note(&message)?;
+        }
+    }
+
+    /// Returns the newest announced head already buffered on the socket
+    /// without waiting.
+    pub fn newest_head(&mut self) -> Result<Option<Header>, Error> {
+        while let Some(message) = self.receive().now_or_never().transpose()? {
+            self.note(&message)?;
+        }
+
+        Ok(self.head.take())
+    }
+
+    /// Fetches the hash of the finalized head via `chain_getFinalizedHead`.
+    pub async fn finalized_head(&mut self) -> Result<Hash, Error> {
+        let answer = self.call("chain_getFinalizedHead", json!([])).await?;
+        json_hash(&answer).map_err(|err| Error::Shape(err.to_string()))
+    }
+
+    /// Fetches the header of the block with `hash` via `chain_getHeader`, or
+    /// `None` when the node does not have it.
+    pub async fn header(&mut self, hash: &Hash) -> Result<Option<Header>, Error> {
+        let answer = self
+            .call("chain_getHeader", json!([hex_hash(hash)]))
+            .await?;
+
+        if answer.is_null() {
+            return Ok(None);
+        }
+
+        let header = Header::from_json(&answer).map_err(|err| Error::Shape(err.to_string()))?;
+        if header.hash() != *hash {
+            return Err(Error::Shape(format!(
+                "asked for header {}, got one that hashes to {}",
+                hex::encode(hash),
+                hex::encode(header.hash())
+            )));
+        }
+
+        Ok(Some(header))
+    }
+
+    /// Fetches the hash of the canonical block at `height`, or `None` when the
+    /// node has no block at that height yet.
+    pub async fn block_hash(&mut self, height: u64) -> Result<Option<Hash>, Error> {
+        let answer = self.call("chain_getBlockHash", json!([height])).await?;
+
+        if answer.is_null() {
+            return Ok(None);
+        }
+
+        json_hash(&answer)
+            .map(Some)
+            .map_err(|err| Error::Shape(err.to_string()))
+    }
+
+    /// Fetches the block with `hash` and verifies that its SCALE-encoded
+    /// header hashes to `hash`.
+    pub async fn block(&mut self, hash: &Hash) -> Result<Block, Error> {
+        self.block_if_kept(hash)
+            .await?
+            .ok_or_else(|| Error::Shape(format!("the node has no block {}", hex::encode(hash))))
+    }
+
+    /// Fetches the block with `hash`, returning `None` if the node no longer
+    /// keeps it (e.g. a pruned fork block).
+    pub async fn block_if_kept(&mut self, hash: &Hash) -> Result<Option<Block>, Error> {
+        let answer = self.call("chain_getBlock", json!([hex_hash(hash)])).await?;
+
+        if answer.is_null() {
+            return Ok(None);
+        }
+
+        let block = Block::from_json(&answer).map_err(|err| Error::Shape(err.to_string()))?;
+
+        if block.hash() != *hash {
+            return Err(Error::Shape(format!(
+                "asked for block {}, got one that hashes to {}",
+                hex::encode(hash),
+                hex::encode(block.hash())
+            )));
+        }
+
+        Ok(Some(block))
+    }
+
+    /// Fetches the canonical block at `height`, verifying both its header hash
+    /// and its height.
+    pub async fn block_at(&mut self, height: u64) -> Result<Block, Error> {
+        let hash = self
+            .block_hash(height)
+            .await?
+            .ok_or_else(|| Error::Shape(format!("the node has no block at height {height}")))?;
+
+        let block = self.block(&hash).await?;
+
+        if block.header.number != height {
+            return Err(Error::Shape(format!(
+                "asked for the block at height {height}, got one at height {}",
+                block.header.number
+            )));
+        }
+
+        Ok(block)
+    }
+
+    /// Fetches the runtime `specVersion` in the state at `hash`.
+    pub async fn runtime_version(&mut self, hash: &Hash) -> Result<u32, Error> {
+        let answer = self
+            .call("state_getRuntimeVersion", json!([hex_hash(hash)]))
+            .await?;
+
+        answer
+            .get("specVersion")
+            .and_then(Value::as_u64)
+            .and_then(|version| u32::try_from(version).ok())
+            .ok_or_else(|| {
+                Error::Shape(format!(
+                    "the runtime version of block {} has no spec version: {answer}",
+                    hex::encode(hash)
+                ))
+            })
+    }
+
+    /// Fetches the SCALE-encoded runtime metadata in the state at `hash`.
+    pub async fn metadata(&mut self, hash: &Hash) -> Result<Vec<u8>, Error> {
+        let answer = self
+            .call("state_getMetadata", json!([hex_hash(hash)]))
+            .await?;
+
+        let text = answer.as_str().ok_or_else(|| {
+            Error::Shape(format!(
+                "the node gave no metadata for block {}",
+                hex::encode(hash)
+            ))
+        })?;
+
+        hex::decode(text.trim_start_matches("0x"))
+            .map_err(|error| Error::Shape(format!("the metadata is not hex: {error}")))
+    }
+
+    /// Fetches the SCALE-encoded `System.Events` storage value in the state
+    /// after block `hash`.
+    ///
+    /// A block whose state holds `null` at `System.Events` (such as genesis)
+    /// returns `[0x00]` (an empty SCALE list).
+    pub async fn events(&mut self, hash: &Hash) -> Result<Vec<u8>, Error> {
+        let answer = self
+            .call(
+                "state_getStorage",
+                json!([EVENTS_STORAGE_KEY, hex_hash(hash)]),
+            )
+            .await?;
+
+        match answer {
+            Value::Null => Ok(vec![0x00]),
+            Value::String(text) => hex::decode(text.trim_start_matches("0x")).map_err(|error| {
+                Error::Shape(format!(
+                    "the runtime events of block {} are not hex: {error}",
+                    hex::encode(hash)
+                ))
+            }),
+            other => Err(Error::Shape(format!(
+                "the node gave no runtime events for block {}: {other}",
+                hex::encode(hash)
+            ))),
+        }
+    }
+
+    /// Returns the spec version of the runtime that built `header`, reading
+    /// from the header's `MNSV` digest log first and falling back to
+    /// `state_getRuntimeVersion` on `header.built_on()`.
+    pub async fn block_runtime_version(&mut self, header: &Header) -> Result<u32, Error> {
+        match header.runtime_version() {
+            Some(version) => Ok(version),
+            None => self.runtime_version(&header.built_on()).await,
+        }
+    }
+
+    /// Fetches the SCALE runtime metadata for `version` from the state
+    /// `header` was built on, after verifying that state holds `version`.
+    pub async fn block_metadata(
+        &mut self,
+        header: &Header,
+        version: u32,
+    ) -> Result<Vec<u8>, Error> {
+        let state = header.built_on();
+        let held = self.runtime_version(&state).await?;
+
+        if held != version {
+            return Err(Error::Shape(format!(
+                "{} was built by runtime version {version}, but the state it was built on holds \
+                 version {held}",
+                header.block_ref()
+            )));
+        }
+
+        self.metadata(&state).await
+    }
+
+    async fn call(&mut self, method: &str, params: Value) -> Result<Value, Error> {
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+
+        let request = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+
+        self.socket
+            .send(Message::text(request.to_string()))
+            .await
+            .map_err(lost)?;
+
+        tokio::time::timeout(self.timeouts.answer, self.answer(id, method))
+            .await
+            .map_err(|_| lost(format!("the node took too long to answer `{method}`")))?
+    }
+
+    async fn answer(&mut self, id: u64, method: &str) -> Result<Value, Error> {
+        loop {
+            let mut message = self.receive().await?;
+
+            if message.get("method").is_some() {
+                self.note(&message)?;
+                continue;
+            }
+
+            if message.get("id").and_then(Value::as_u64) != Some(id) {
+                continue;
+            }
+
+            if let Some(error) = message.get("error") {
+                return Err(Error::Rejected {
+                    method: method.to_owned(),
+                    message: error
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .map_or_else(|| error.to_string(), str::to_owned),
+                });
+            }
+
+            return Ok(message
+                .get_mut("result")
+                .map(Value::take)
+                .unwrap_or_default());
+        }
+    }
+
+    fn note(&mut self, message: &Value) -> Result<(), Error> {
+        if message.get("method").and_then(Value::as_str) != Some(self.head_method) {
+            return Ok(());
+        }
+
+        let header = message
+            .pointer("/params/result")
+            .ok_or_else(|| Error::Shape("a new head without a header".into()))?;
+
+        self.head = Some(Header::from_json(header).map_err(|err| Error::Shape(err.to_string()))?);
+
+        Ok(())
+    }
+
+    async fn receive(&mut self) -> Result<Value, Error> {
+        loop {
+            let frame = match self.socket.next().await {
+                Some(Ok(frame)) => frame,
+                Some(Err(error)) => return Err(lost(error)),
+                None => return Err(lost("the node closed the connection")),
+            };
+
+            match frame {
+                Message::Text(text) => {
+                    return serde_json::from_str(&text)
+                        .map_err(|error| Error::Shape(format!("unreadable message: {error}")));
+                }
+                Message::Close(_) => return Err(lost("the node closed the connection")),
+                _ => {}
+            }
+        }
+    }
+}

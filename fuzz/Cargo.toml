@@ -1,0 +1,43 @@
+[package]
+name = "midnight-decoding-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+midnight-decoding = { path = ".." }
+sha2 = "0.11"
+
+[[bin]]
+name = "inspect"
+path = "fuzz_targets/inspect.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "read_transaction"
+path = "fuzz_targets/read_transaction.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "read_system_transaction"
+path = "fuzz_targets/read_system_transaction.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "viewing_key"
+path = "fuzz_targets/viewing_key.rs"
+test = false
+doc = false
+bench = false

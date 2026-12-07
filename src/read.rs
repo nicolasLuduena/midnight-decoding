@@ -830,7 +830,9 @@ fn contract_events(actions: &mut Actions, limits: Limits) -> ContractEvents {
     match read_events(actions, logged, limits) {
         Ok((events, counts)) => {
             for (position, count) in counts {
-                actions.read[position].unreadable_logs = Some(count);
+                if let Some(action) = actions.read.get_mut(position) {
+                    action.unreadable_logs = Some(count);
+                }
             }
             ContractEvents::Read(events)
         }
@@ -874,15 +876,20 @@ fn read_events(
     let mut named_left = limits.max_transaction_size;
     let mut read: BTreeMap<Key, Log> = BTreeMap::new();
 
-    for (at, part) in [Part::Guaranteed, Part::Fallible].into_iter().enumerate() {
+    for part in [Part::Guaranteed, Part::Fallible] {
         for (position, call) in &actions.calls {
-            let Some(program) = transcripts(call)[at] else {
+            let [guaranteed, fallible] = transcripts(call);
+            let Some(program) = (match part {
+                Part::Guaranteed => guaranteed,
+                Part::Fallible => fallible,
+            }) else {
                 continue;
             };
             let action = u32::try_from(*position).map_err(|_| "too many contract actions")?;
-            let named = actions.read[*position]
-                .entry_point
-                .as_ref()
+            let named = actions
+                .read
+                .get(*position)
+                .and_then(|action| action.entry_point.as_ref())
                 .map_or(0, String::len);
             let count = counts.entry(*position).or_default();
 
@@ -954,7 +961,7 @@ fn logs(program: &Program) -> impl Iterator<Item = Option<(Key, Value)>> + '_ {
 
         let surely_runs = reach.is_none_or(|reach| at > reach);
         pushed = match &*op {
-            Op::Push { value, .. } if surely_runs => Some((op.hash(), value.clone())),
+            Op::Push { storage: _, value } if surely_runs => Some((op.hash(), value.clone())),
             _ => None,
         };
 

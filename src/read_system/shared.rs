@@ -91,15 +91,20 @@ pub(crate) fn read(bytes: &[u8], limits: Limits) -> Result<SystemTransaction, Re
 fn within_budget(tx: &LedgerSystemTransaction, max_items: usize) -> Result<(), ReadError> {
     match tx {
         LedgerSystemTransaction::DistributeNight(_, outputs)
-        | LedgerSystemTransaction::PayFromTreasuryUnshielded { outputs, .. } => {
-            check_list_limit(outputs.len(), max_items)
-        }
-        LedgerSystemTransaction::PayFromTreasuryShielded { outputs, .. } => {
-            check_list_limit(outputs.len(), max_items)
-        }
+        | LedgerSystemTransaction::PayFromTreasuryUnshielded {
+            outputs,
+            token_type: _,
+        } => check_list_limit(outputs.len(), max_items),
+        LedgerSystemTransaction::PayFromTreasuryShielded {
+            outputs,
+            nonce: _,
+            token_type: _,
+        } => check_list_limit(outputs.len(), max_items),
         LedgerSystemTransaction::CNightGeneratesDustUpdate { events } => {
             check_list_limit(events.len(), max_items)
         }
+        // Remaining variants (OverwriteParameters, PayBlockRewardsToTreasury,
+        // DistributeReserve, UnlockToTreasury, UnlockToReserve) carry no lists.
         _ => Ok(()),
     }
 }

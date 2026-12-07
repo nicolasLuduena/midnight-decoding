@@ -282,7 +282,7 @@ proptest! {
 
     #[test]
     fn inspect_mutated_real_fixtures_never_panics_and_matches_sha256(
-        fixture_idx in 0usize..11usize,
+        fixture_idx in any::<usize>(),
         mutation in fixture_mutation_strategy(),
     ) {
         let fixtures = &*ALL_FIXTURE_BYTES;

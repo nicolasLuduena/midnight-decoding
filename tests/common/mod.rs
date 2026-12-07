@@ -89,9 +89,21 @@ pub const V8_SYSTEM_FIXTURES: &[NamedFixture] = &[
 /// Real Ledger 9 system transaction fixtures under `tests/fixtures/`.
 pub const V9_SYSTEM_FIXTURES: &[NamedFixture] = &[];
 
-/// Decodes a trimmed hexadecimal string into bytes.
+/// Substrate runtime metadata fixtures under `tests/fixtures/` (SCALE-encoded
+/// `state_getMetadata` payloads, not Midnight transactions).
+pub const RUNTIME_METADATA_FIXTURES: &[NamedFixture] = &[NamedFixture {
+    file_name: "preprod_metadata.hex",
+    hex: include_str!("../fixtures/preprod_metadata.hex"),
+}];
+
+/// Decodes a trimmed hexadecimal string (with optional `0x` prefix) into bytes.
 pub fn unhex(text: &str) -> Vec<u8> {
-    hex::decode(text.trim()).unwrap()
+    let trimmed = text.trim();
+    let stripped = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .unwrap_or(trimmed);
+    hex::decode(stripped).unwrap()
 }
 
 /// Raw bytes of the real Ledger 8 preprod transaction fixture.

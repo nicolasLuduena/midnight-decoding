@@ -9,11 +9,15 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use common::{V8_SYSTEM_FIXTURES, V8_USER_FIXTURES, V9_SYSTEM_FIXTURES, V9_USER_FIXTURES};
+use common::{
+    RUNTIME_METADATA_FIXTURES, V8_SYSTEM_FIXTURES, V8_USER_FIXTURES, V9_SYSTEM_FIXTURES,
+    V9_USER_FIXTURES, unhex,
+};
+use midnight_decoding::{Error, inspect};
 
 /// Verifies that every `.hex` fixture file under `tests/fixtures/` is
-/// registered in the shared fixture tables so no real fixture can be silently
-/// skipped by differential verification.
+/// explicitly categorized in the shared fixture tables so no real fixture can
+/// be silently skipped by differential verification.
 #[test]
 fn every_hex_fixture_on_disk_is_registered_for_differential_checks() {
     let fixtures_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -23,18 +27,49 @@ fn every_hex_fixture_on_disk_is_registered_for_differential_checks() {
         .filter(|name| name.ends_with(".hex"))
         .collect();
 
-    let registered: BTreeSet<String> = V8_USER_FIXTURES
+    let all_registered: Vec<&str> = V8_USER_FIXTURES
         .iter()
         .chain(V9_USER_FIXTURES.iter())
         .chain(V8_SYSTEM_FIXTURES.iter())
         .chain(V9_SYSTEM_FIXTURES.iter())
-        .map(|f| f.file_name.to_string())
+        .chain(RUNTIME_METADATA_FIXTURES.iter())
+        .map(|f| f.file_name)
         .collect();
+
+    let registered: BTreeSet<String> = all_registered.iter().map(|&s| s.to_string()).collect();
+
+    assert_eq!(
+        all_registered.len(),
+        registered.len(),
+        "fixture tables in tests/common/mod.rs must not contain duplicate entries"
+    );
 
     assert_eq!(
         on_disk, registered,
-        "tests/fixtures/*.hex files must match the registered differential fixture tables"
+        "tests/fixtures/*.hex files must match the registered fixture tables"
     );
+
+    // Ensure non-transaction runtime metadata fixtures really are metadata
+    // payloads rather than miscategorized Midnight transactions.
+    for fixture in RUNTIME_METADATA_FIXTURES {
+        let bytes = unhex(fixture.hex);
+        assert_eq!(
+            inspect(&bytes),
+            Err(Error::NotTagged),
+            "{} is registered as runtime metadata, not a Midnight tagged transaction",
+            fixture.file_name
+        );
+
+        #[cfg(feature = "block")]
+        {
+            midnight_decoding::block::Metadata::decode(&bytes).unwrap_or_else(|err| {
+                panic!(
+                    "{} failed to decode as Substrate runtime metadata: {err}",
+                    fixture.file_name
+                )
+            });
+        }
+    }
 }
 
 #[cfg(feature = "ledger-8")]
