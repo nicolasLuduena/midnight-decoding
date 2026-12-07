@@ -72,7 +72,7 @@ fn matching_a_ledger_8_transaction_without_ledger_8_feature_returns_version_not_
     let key = ViewingKey::from_bytes([1; 32]).unwrap();
     let tx = empty_transaction(LedgerVersion::V8);
 
-    let err = key.match_transaction(&tx).unwrap_err();
+    let err = key.match_transaction_unchecked(&tx).unwrap_err();
     assert_eq!(err, Error::VersionNotCompiledIn(LedgerVersion::V8));
     assert!(err.to_string().contains("Ledger 8"), "{err}");
     assert!(err.to_string().contains("ledger-8"), "{err}");
@@ -91,7 +91,7 @@ fn matching_a_ledger_9_transaction_without_ledger_9_feature_returns_version_not_
     let key = ViewingKey::from_bytes([1; 32]).unwrap();
     let tx = empty_transaction(LedgerVersion::V9);
 
-    let err = key.match_transaction(&tx).unwrap_err();
+    let err = key.match_transaction_unchecked(&tx).unwrap_err();
     assert_eq!(err, Error::VersionNotCompiledIn(LedgerVersion::V9));
     assert!(err.to_string().contains("Ledger 9"), "{err}");
     assert!(err.to_string().contains("ledger-9"), "{err}");
@@ -155,8 +155,14 @@ fn one_viewing_key_matches_both_ledger_8_and_ledger_9_transactions() {
         nonce: [0x44; 32],
     }];
 
-    assert_eq!(key.match_transaction(&v8_tx).unwrap(), expected_v8);
-    assert_eq!(key.match_transaction(&v9_tx).unwrap(), expected_v9);
+    assert_eq!(
+        key.match_transaction_unchecked(&v8_tx).unwrap(),
+        expected_v8
+    );
+    assert_eq!(
+        key.match_transaction_unchecked(&v9_tx).unwrap(),
+        expected_v9
+    );
     assert_eq!(
         key.match_transaction_for_owner(&v8_tx, coin_pk).unwrap(),
         expected_v8

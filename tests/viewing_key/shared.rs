@@ -233,7 +233,7 @@ fn encrypted_outputs_and_transients_are_found_with_their_position_and_coin_info(
     let bob_vk = ViewingKey::from_bytes(bob.encryption_secret_key.repr()).unwrap();
     let carol_vk = ViewingKey::from_bytes(carol.encryption_secret_key.repr()).unwrap();
 
-    let alice_matches = alice_vk.match_transaction(&tx).unwrap();
+    let alice_matches = alice_vk.match_transaction_unchecked(&tx).unwrap();
     assert_eq!(
         alice_matches,
         vec![
@@ -284,7 +284,7 @@ fn encrypted_outputs_and_transients_are_found_with_their_position_and_coin_info(
         }
     }
 
-    let bob_matches = bob_vk.match_transaction(&tx).unwrap();
+    let bob_matches = bob_vk.match_transaction_unchecked(&tx).unwrap();
     assert_eq!(
         bob_matches,
         vec![
@@ -316,7 +316,7 @@ fn encrypted_outputs_and_transients_are_found_with_their_position_and_coin_info(
     );
 
     // An unrelated key finds nothing.
-    assert_eq!(carol_vk.match_transaction(&tx).unwrap(), vec![]);
+    assert_eq!(carol_vk.match_transaction_unchecked(&tx).unwrap(), vec![]);
 }
 
 #[test]
@@ -332,7 +332,7 @@ fn coins_without_a_ciphertext_are_skipped() {
     let tx = read_transaction(&serialize_standard(standard)).unwrap();
     let vk = ViewingKey::from_bytes(alice.encryption_secret_key.repr()).unwrap();
 
-    assert_eq!(vk.match_transaction(&tx).unwrap(), vec![]);
+    assert_eq!(vk.match_transaction_unchecked(&tx).unwrap(), vec![]);
 }
 
 #[test]
@@ -341,7 +341,7 @@ fn real_transaction_without_shielded_offers_matches_nothing() {
     assert_eq!(tx.ledger_version, LEDGER_VERSION);
     let vk = ViewingKey::from_bytes(wallet_keys(1).encryption_secret_key.repr()).unwrap();
 
-    assert_eq!(vk.match_transaction(&tx).unwrap(), vec![]);
+    assert_eq!(vk.match_transaction_unchecked(&tx).unwrap(), vec![]);
 }
 
 #[test]
@@ -431,7 +431,7 @@ fn undeserializable_ciphertexts_are_skipped_without_error_or_panic() {
     }
 
     let vk = ViewingKey::from_bytes(alice.encryption_secret_key.repr()).unwrap();
-    let matched = vk.match_transaction(&tx).unwrap();
+    let matched = vk.match_transaction_unchecked(&tx).unwrap();
 
     // Every bad ciphertext was skipped; only the valid output and valid
     // transient (now shifted to index `bad_count`) were decrypted.
@@ -486,7 +486,7 @@ fn lying_ciphertext_is_rejected_by_match_transaction_for_owner() {
 
     // Unchecked matching still returns what the sender encrypted.
     assert_eq!(
-        vk.match_transaction(&tx).unwrap(),
+        vk.match_transaction_unchecked(&tx).unwrap(),
         vec![DecryptedCoin {
             offer: 0,
             position: 0,
@@ -533,7 +533,7 @@ fn lying_transient_ciphertext_is_rejected_by_match_transaction_for_owner() {
     let vk = ViewingKey::from_bytes(victim.encryption_secret_key.repr()).unwrap();
 
     assert_eq!(
-        vk.match_transaction(&tx).unwrap(),
+        vk.match_transaction_unchecked(&tx).unwrap(),
         vec![DecryptedCoin {
             offer: 0,
             position: 0,
@@ -587,7 +587,7 @@ fn honest_output_and_transient_are_returned_for_owner() {
     let vk = ViewingKey::from_bytes(alice.encryption_secret_key.repr()).unwrap();
 
     // Unchecked matching returns all three ciphertexts (including the contract output).
-    assert_eq!(vk.match_transaction(&tx).unwrap().len(), 3);
+    assert_eq!(vk.match_transaction_unchecked(&tx).unwrap().len(), 3);
 
     // Owner-checked matching returns only the honest user output and transient,
     // skipping the contract-owned output whose commitment is for a contract.

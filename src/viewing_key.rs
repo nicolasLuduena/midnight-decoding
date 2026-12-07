@@ -4,7 +4,7 @@
 //! [`ViewingKey::match_transaction_for_owner`] decrypts the shielded outputs
 //! and transients of a [`Transaction`] returned by [`crate::read_transaction`]
 //! and keeps only coins whose decrypted details match the on-chain commitment
-//! for the owner's 32-byte coin public key. [`ViewingKey::match_transaction`]
+//! for the owner's 32-byte coin public key. [`ViewingKey::match_transaction_unchecked`]
 //! decrypts without checking the commitment, for tools that hold only a
 //! viewing key and only need to find relevant transactions.
 
@@ -123,6 +123,10 @@ impl ViewingKey {
     /// use [`ViewingKey::match_transaction_for_owner`] (or the wallet) before
     /// crediting any balance.
     ///
+    /// A match is also cheap to forge: anyone who knows the matching public
+    /// encryption key can send ciphertexts this key decrypts, so an unchecked
+    /// match does not prove the transaction pays this key's owner.
+    ///
     /// Dispatches to the upstream crates of [`Transaction::ledger_version`].
     /// Decryption runs inline on the caller's thread (each `CoinCiphertext` has
     /// a small fixed-size layout, so no dedicated 64 MiB stack thread is
@@ -157,7 +161,7 @@ impl ViewingKey {
     ///
     /// let key = ViewingKey::from_bytes(key_bytes)?;
     /// let tx = read_transaction(tx_bytes)?;
-    /// for coin in key.match_transaction(&tx)? {
+    /// for coin in key.match_transaction_unchecked(&tx)? {
     ///     println!(
     ///         "offer {} {:?}[{}]: value={} token={:02x?}",
     ///         coin.offer, coin.kind, coin.position, coin.value, coin.token_type,
@@ -166,7 +170,7 @@ impl ViewingKey {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn match_transaction(
+    pub fn match_transaction_unchecked(
         &self,
         transaction: &Transaction,
     ) -> Result<Vec<DecryptedCoin>, Error> {
@@ -177,7 +181,7 @@ impl ViewingKey {
     /// ciphertext this viewing key can decrypt and whose decrypted coin matches
     /// the on-chain commitment for `coin_public_key`.
     ///
-    /// Like [`ViewingKey::match_transaction`], this dispatches to the upstream
+    /// Like [`ViewingKey::match_transaction_unchecked`], this dispatches to the upstream
     /// crates of [`Transaction::ledger_version`] and runs inline on the
     /// caller's thread with each coin guarded separately against upstream
     /// panics. After decrypting a ciphertext, it recomputes the coin's
@@ -188,6 +192,17 @@ impl ViewingKey {
     /// whose decrypted plaintext does not match the on-chain commitment (such
     /// as a lying ciphertext or a coin belonging to another owner), and
     /// contract-owned outputs are skipped rather than treated as errors.
+    ///
+    /// `coin_public_key` is the owner's Zswap coin public key (upstream
+    /// `SecretKeys::coin_public_key()`). It is a separate key: it cannot be
+    /// derived from the viewing key.
+    ///
+    /// A match says the coin is addressed to the owner, not that the owner's
+    /// balance grew. A [`ShieldedCoinKind::Transient`] coin is created and
+    /// spent inside the same offer, so it never adds to a balance. Credit only
+    /// [`ShieldedCoinKind::Output`] coins, and only from offers the chain
+    /// applied: a fallible offer takes effect only when its segment succeeded,
+    /// which the transaction bytes alone do not say.
     ///
     /// Matched coins are returned in offer order
     /// (`transaction.shielded_offers`), with each offer's outputs in index
