@@ -501,6 +501,41 @@ fn a_logged_value_is_read_as_the_ledger_s_own_vm_logs_it() {
 }
 
 #[test]
+fn all_eleven_event_types_match_what_the_ledger_s_own_vm_logs() {
+    let program: Vec<_> = (0u8..=10)
+        .flat_map(|kind| emit(log_item(1, kind, cell(vec![kind + 1]))))
+        .collect();
+
+    let (_, logged): (_, Vec<VersionedLogItem<DefaultDB>>) = run_program(&[], &program).unwrap();
+    let expected = vm_logged(&logged);
+
+    let tx = read(with_calls(vec![call_running(Some(program), None)])).unwrap();
+    let read_events = events(&tx);
+
+    assert_eq!(expected.len(), 11);
+    assert_eq!(read_logged(read_events), expected);
+    assert_eq!(tx.unreadable_logs(), Some(0));
+
+    let types: Vec<_> = read_events.iter().map(|event| event.event_type).collect();
+    assert_eq!(
+        types,
+        [
+            EventType::ShieldedSpend,
+            EventType::ShieldedReceive,
+            EventType::ShieldedMint,
+            EventType::ShieldedBurn,
+            EventType::UnshieldedSpend,
+            EventType::UnshieldedReceive,
+            EventType::UnshieldedMint,
+            EventType::UnshieldedBurn,
+            EventType::Paused,
+            EventType::Unpaused,
+            EventType::Misc,
+        ]
+    );
+}
+
+#[test]
 fn the_real_event_is_what_the_ledger_s_own_vm_logs_running_the_real_transcript() {
     let call = match real_intent().actions.iter_deref().nth(1).unwrap().clone() {
         Action::Call(call) => call,
