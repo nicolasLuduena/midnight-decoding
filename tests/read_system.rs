@@ -17,7 +17,7 @@ const V9_SYS_TAG: &str = "system-transaction[v9]";
 
 mod common;
 
-use common::assert_no_tool_name;
+use common::{assert_no_tool_name, preprod_ledger_8_transaction, preprod_ledger_9_transaction};
 
 #[test]
 fn bytes_without_a_serialization_tag_are_not_a_system_transaction() {
@@ -51,14 +51,8 @@ fn another_ledger_version_system_transaction_is_not_supported_and_named() {
 #[test]
 fn giving_a_transaction_to_the_system_transaction_reader_says_what_kind_it_got() {
     for (tag, fixture) in [
-        (
-            V8_TX_TAG,
-            hex::decode(include_str!("fixtures/preprod_transaction_ledger_8.hex").trim()).unwrap(),
-        ),
-        (
-            V9_TX_TAG,
-            hex::decode(include_str!("fixtures/preprod_transaction_ledger_9.hex").trim()).unwrap(),
-        ),
+        (V8_TX_TAG, preprod_ledger_8_transaction()),
+        (V9_TX_TAG, preprod_ledger_9_transaction()),
     ] {
         let err = read_system_transaction(&fixture).unwrap_err();
         assert!(

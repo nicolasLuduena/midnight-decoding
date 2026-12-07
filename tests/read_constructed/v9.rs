@@ -56,7 +56,7 @@ const LOGS_OF_NONE: Option<u32> = Some(0);
 
 /// Raw bytes of the real Ledger 9 preprod transaction.
 fn real_bytes() -> Vec<u8> {
-    hex::decode(include_str!("../fixtures/preprod_transaction_ledger_9.hex").trim()).unwrap()
+    crate::common::preprod_ledger_9_transaction()
 }
 
 /// Stand-in signing key for constructed unshielded coins and registrations.

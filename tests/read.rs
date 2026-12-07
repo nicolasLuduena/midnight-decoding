@@ -20,18 +20,6 @@ use midnight_decoding::{ContractEvent, EventType};
 const LEDGER_8_TAG: &str = "midnight:transaction[v9](signature[v1],proof,pedersen-schnorr[v1]):";
 const LEDGER_9_TAG: &str = "midnight:transaction[v12](signature[v2],proof,pedersen-schnorr[v1]):";
 
-fn unhex(text: &str) -> Vec<u8> {
-    hex::decode(text.trim()).unwrap()
-}
-
-fn preprod_ledger_8_transaction() -> Vec<u8> {
-    unhex(include_str!("fixtures/preprod_transaction_ledger_8.hex"))
-}
-
-fn preprod_ledger_9_transaction() -> Vec<u8> {
-    unhex(include_str!("fixtures/preprod_transaction_ledger_9.hex"))
-}
-
 #[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
 fn many_childless_nodes(tag_prefix: &str, count: u32) -> Vec<u8> {
     use midnight_decoding::typed::midnight_serialize::Serializable;
@@ -128,7 +116,7 @@ fn assert_huge_length_prefix_is_refused(tag: &str) {
 
 mod common;
 
-use common::assert_no_tool_name;
+use common::{assert_no_tool_name, preprod_ledger_8_transaction, preprod_ledger_9_transaction};
 
 #[test]
 fn bytes_without_a_serialization_tag_are_not_a_transaction() {
