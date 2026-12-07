@@ -8,7 +8,7 @@ use midnight_base_crypto::signatures::SigningKey;
 use midnight_coin_structure as coin_structure;
 use midnight_decoding::{
     ActionKind, ContractAction, ContractEvent, ContractEvents, DEFAULT_MAX_TRANSACTION_SIZE,
-    DEFAULT_MAX_TRANSCRIPT_OPS, EventType, LedgerVersion, Limits,
+    DEFAULT_MAX_TRANSCRIPT_OPS, EventType, LedgerVersion, Limits, MaintenanceChange,
     MaintenanceUpdate as ReadMaintenanceUpdate, Part, Transaction, read_transaction_with_limits,
 };
 use midnight_ledger_v9 as ledger;
@@ -132,12 +132,22 @@ fn a_ledger_9_maintenance_update_reports_ir_inserts_and_removals() {
             initial_state: None,
             maintenance_update: Some(ReadMaintenanceUpdate {
                 counter: 5,
-                replaces_authority: false,
-                verifier_keys_inserted: vec![Some("vk_ep".into())],
-                verifier_keys_removed: vec![],
-                ir_inserted: vec![Some("new_ir".into()), None, Some("second_ir".into())],
-                ir_removed: vec![Some("old_ir".into()), None],
-                unknown_updates: 0,
+                changes: vec![
+                    MaintenanceChange::IrRemove {
+                        entry_point: Some("old_ir".into()),
+                    },
+                    MaintenanceChange::VerifierKeyInsert {
+                        entry_point: Some("vk_ep".into()),
+                    },
+                    MaintenanceChange::IrInsert {
+                        entry_point: Some("new_ir".into()),
+                    },
+                    MaintenanceChange::IrInsert { entry_point: None },
+                    MaintenanceChange::IrRemove { entry_point: None },
+                    MaintenanceChange::IrInsert {
+                        entry_point: Some("second_ir".into()),
+                    },
+                ],
             }),
         }]
     );

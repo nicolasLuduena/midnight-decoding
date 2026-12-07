@@ -34,8 +34,7 @@ use storage::arena::TopoSortedNodes;
 
 use crate::contained::ReadError;
 use crate::events::Log;
-use crate::model::MaintenanceIrUpdate;
-use crate::{LedgerVersion, Limits, Transaction};
+use crate::{LedgerVersion, Limits, MaintenanceChange, Transaction};
 
 /// Signature type for Ledger 8 transactions (Schnorr only).
 type Signature = midnight_base_crypto::schnorr::Signature;
@@ -70,8 +69,9 @@ fn write_intent_hash_data(
 /// Maps Ledger 8-specific maintenance sub-updates (none exist).
 fn map_version_specific_update(
     _update: &ledger::structure::SingleUpdate,
-) -> Option<MaintenanceIrUpdate<'_>> {
-    None
+    _take_name: impl FnMut(&[u8]) -> Result<Option<String>, ReadError>,
+) -> Result<Option<MaintenanceChange>, ReadError> {
+    Ok(None)
 }
 
 // Shared reader body compiled once per compatible ledger version.

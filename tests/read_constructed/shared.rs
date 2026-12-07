@@ -16,10 +16,10 @@ use midnight_decoding::{
     ActionKind, Claim, ClaimKind, ContractAction, DEFAULT_MAX_INTENT_HASH_BYTES, DEFAULT_MAX_ITEMS,
     DEFAULT_MAX_TRANSACTION_SIZE, DustActions as ReadDustActions,
     DustRegistration as ReadDustRegistration, DustSpend as ReadDustSpend, Error,
-    Intent as ReadIntent, Limits, MaintenanceUpdate as ReadMaintenanceUpdate, Part, ShieldedDelta,
-    ShieldedInput, ShieldedOffer, ShieldedOutput, ShieldedTransient, Transaction,
-    TransactionIdentifier, TransactionKind, UnshieldedInput, UnshieldedOutput, read_transaction,
-    read_transaction_with_limits,
+    Intent as ReadIntent, Limits, MaintenanceChange, MaintenanceUpdate as ReadMaintenanceUpdate,
+    Part, ShieldedDelta, ShieldedInput, ShieldedOffer, ShieldedOutput, ShieldedTransient,
+    Transaction, TransactionIdentifier, TransactionKind, UnshieldedInput, UnshieldedOutput,
+    read_transaction, read_transaction_with_limits,
 };
 use midnight_serialize::{Serializable, tagged_deserialize, tagged_serialize};
 
@@ -739,12 +739,16 @@ fn a_constructed_deployment_and_maintenance_update_name_their_contract() {
                 initial_state: None,
                 maintenance_update: Some(ReadMaintenanceUpdate {
                     counter: 3,
-                    replaces_authority: true,
-                    verifier_keys_inserted: vec![Some("new_entry".into()), None],
-                    verifier_keys_removed: vec![Some("old_entry".into())],
-                    ir_inserted: vec![],
-                    ir_removed: vec![],
-                    unknown_updates: 0,
+                    changes: vec![
+                        MaintenanceChange::VerifierKeyRemove {
+                            entry_point: Some("old_entry".into()),
+                        },
+                        MaintenanceChange::VerifierKeyInsert {
+                            entry_point: Some("new_entry".into()),
+                        },
+                        MaintenanceChange::VerifierKeyInsert { entry_point: None },
+                        MaintenanceChange::ReplaceAuthority,
+                    ],
                 }),
             },
             ContractAction {
@@ -757,12 +761,9 @@ fn a_constructed_deployment_and_maintenance_update_name_their_contract() {
                 initial_state: None,
                 maintenance_update: Some(ReadMaintenanceUpdate {
                     counter: 4,
-                    replaces_authority: false,
-                    verifier_keys_inserted: vec![],
-                    verifier_keys_removed: vec![Some("retired".into())],
-                    ir_inserted: vec![],
-                    ir_removed: vec![],
-                    unknown_updates: 0,
+                    changes: vec![MaintenanceChange::VerifierKeyRemove {
+                        entry_point: Some("retired".into()),
+                    }],
                 }),
             },
         ]
