@@ -78,6 +78,11 @@ fn matching_a_ledger_8_transaction_without_ledger_8_feature_returns_version_not_
     assert!(err.to_string().contains("ledger-8"), "{err}");
     assert!(!err.is_retryable());
     assert_no_tool_name(&err);
+
+    assert_eq!(
+        key.match_transaction_for_owner(&tx, [2; 32]).unwrap_err(),
+        Error::VersionNotCompiledIn(LedgerVersion::V8)
+    );
 }
 
 #[cfg(not(feature = "ledger-9"))]
@@ -92,6 +97,11 @@ fn matching_a_ledger_9_transaction_without_ledger_9_feature_returns_version_not_
     assert!(err.to_string().contains("ledger-9"), "{err}");
     assert!(!err.is_retryable());
     assert_no_tool_name(&err);
+
+    assert_eq!(
+        key.match_transaction_for_owner(&tx, [2; 32]).unwrap_err(),
+        Error::VersionNotCompiledIn(LedgerVersion::V9)
+    );
 }
 
 #[cfg(feature = "ledger-8")]
@@ -115,8 +125,10 @@ fn one_viewing_key_matches_both_ledger_8_and_ledger_9_transactions() {
         v8_keys.encryption_secret_key.repr(),
         v9_keys.encryption_secret_key.repr()
     );
+    assert_eq!(v8_keys.coin_public_key().0.0, v9_keys.coin_public_key().0.0);
 
     let key = ViewingKey::from_bytes(v9_keys.encryption_secret_key.repr()).unwrap();
+    let coin_pk = v9_keys.coin_public_key().0.0;
 
     let v8_tx_bytes = v8::single_encrypted_output_tx(&v8_keys, 111_000, [0x11; 32], [0x22; 32]);
     let v9_tx_bytes = v9::single_encrypted_output_tx(&v9_keys, 222_000, [0x33; 32], [0x44; 32]);
@@ -126,26 +138,31 @@ fn one_viewing_key_matches_both_ledger_8_and_ledger_9_transactions() {
     assert_eq!(v8_tx.ledger_version, LedgerVersion::V8);
     assert_eq!(v9_tx.ledger_version, LedgerVersion::V9);
 
+    let expected_v8 = vec![DecryptedCoin {
+        offer: 0,
+        position: 0,
+        kind: ShieldedCoinKind::Output,
+        value: 111_000,
+        token_type: [0x11; 32],
+        nonce: [0x22; 32],
+    }];
+    let expected_v9 = vec![DecryptedCoin {
+        offer: 0,
+        position: 0,
+        kind: ShieldedCoinKind::Output,
+        value: 222_000,
+        token_type: [0x33; 32],
+        nonce: [0x44; 32],
+    }];
+
+    assert_eq!(key.match_transaction(&v8_tx).unwrap(), expected_v8);
+    assert_eq!(key.match_transaction(&v9_tx).unwrap(), expected_v9);
     assert_eq!(
-        key.match_transaction(&v8_tx).unwrap(),
-        vec![DecryptedCoin {
-            offer: 0,
-            position: 0,
-            kind: ShieldedCoinKind::Output,
-            value: 111_000,
-            token_type: [0x11; 32],
-            nonce: [0x22; 32],
-        }]
+        key.match_transaction_for_owner(&v8_tx, coin_pk).unwrap(),
+        expected_v8
     );
     assert_eq!(
-        key.match_transaction(&v9_tx).unwrap(),
-        vec![DecryptedCoin {
-            offer: 0,
-            position: 0,
-            kind: ShieldedCoinKind::Output,
-            value: 222_000,
-            token_type: [0x33; 32],
-            nonce: [0x44; 32],
-        }]
+        key.match_transaction_for_owner(&v9_tx, coin_pk).unwrap(),
+        expected_v9
     );
 }
