@@ -54,7 +54,7 @@ use super::zswap::{CoinCiphertext, Delta, Input, Offer as ShieldedCoins, Output,
 
 use super::{
     CALLS, DUST_SEGMENT, ENTRY_POINT, LEDGER_VERSION, LOGS_OF_NONE, REAL_FEE, REAL_ITEMS, SEGMENT,
-    Signature, dummy_verifier_key, key, real_bytes,
+    Signature, decode_typed_hash, dummy_verifier_key, key, real_bytes,
 };
 
 pub type Full = LedgerTransaction<Signature, ProofMarker, PureGeneratorPedersen, DefaultDB>;
@@ -1555,6 +1555,64 @@ fn a_deployment_with_a_large_state_is_given_its_address() {
         tx.contract_actions[0].initial_state,
         Some(tagged_bytes(&deploy.initial_state))
     );
+}
+
+#[test]
+fn a_dense_contract_state_map_under_1_mib_with_over_65536_nodes_reads_and_decodes_with_defaults() {
+    // 12,300 small map entries produce > 65,536 storage nodes inside the
+    // chain's 1 MiB transaction limit (~15 bytes per node).
+    let mut map: HashMap<AlignedValue, StateValue<DefaultDB>> = HashMap::new();
+    for i in 0..12_300u16 {
+        map = map.insert(
+            AlignedValue::from(i),
+            StateValue::Cell(Sp::new(AlignedValue::from(i))),
+        );
+    }
+    let state = ContractState {
+        data: ChargedState::new(StateValue::Map(map)),
+        ..ContractState::default()
+    };
+    let deploy = deployment(&state, 7);
+    let expected_address = deploy.address().0.0;
+
+    let bytes = standard_bytes(with_intent(|intent| {
+        intent.actions = Array::from(vec![Action::Deploy(Sp::new(deploy.clone()))]);
+    }));
+    assert!(
+        bytes.len() <= (1 << 20),
+        "expected <= 1 MiB, got {} bytes",
+        bytes.len()
+    );
+
+    // Assert the raw node count exceeds the old 65,536 default so this
+    // regression test cannot silently stop covering dense contract state maps.
+    let second_colon = bytes
+        .iter()
+        .enumerate()
+        .filter(|&(_, b)| *b == b':')
+        .nth(1)
+        .unwrap()
+        .0;
+    let mut body = &bytes[second_colon + 1..];
+    let node_count =
+        <u32 as midnight_serialize::Deserializable>::deserialize(&mut body, 0).unwrap();
+    assert!(
+        node_count > 65_536,
+        "expected > 65,536 storage nodes, got {node_count}"
+    );
+
+    let tx = read_transaction(&bytes).unwrap();
+    assert_eq!(tx.ledger_version, LEDGER_VERSION);
+    assert_eq!(
+        tx.contract_actions
+            .iter()
+            .map(|a| a.contract)
+            .collect::<Vec<_>>(),
+        [expected_address]
+    );
+
+    let typed_hash = decode_typed_hash(&bytes).unwrap();
+    assert_eq!(typed_hash, tx.hash);
 }
 
 #[test]

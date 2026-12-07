@@ -17,24 +17,22 @@
 //! every element and tree node once per occurrence rather than once per
 //! distinct node, so a few hundred bytes can describe 2^60 shared copies that
 //! would take millennia to walk. Before passing bytes to the Ledger 8 crates,
-//! [`read`] counts the transaction's total written-out storage nodes from the
-//! node list alone and refuses any graph over [`Limits::max_written_out_nodes`].
+//! this module scans the raw node list once to enforce [`Limits::max_nodes`],
+//! [`Limits::max_child_refs`], and [`Limits::max_written_out_nodes`].
 
 use midnight_coin_structure_v8 as coin_structure;
 use midnight_ledger_v8 as ledger;
 use midnight_onchain_runtime_v8 as onchain_runtime;
-use midnight_serialize::Deserializable;
 use midnight_storage_v8 as storage;
 use midnight_transient_crypto_v8 as transient_crypto;
 use midnight_zswap_v8 as zswap;
 
 use onchain_runtime::state::{AlignedValueChecked, StateValue};
 use storage::DefaultDB;
-use storage::arena::TopoSortedNodes;
 
 use crate::contained::ReadError;
 use crate::events::Log;
-use crate::{LedgerVersion, Limits, MaintenanceChange, Transaction};
+use crate::{LedgerVersion, Limits, MaintenanceChange};
 
 /// Signature type for Ledger 8 transactions (Schnorr only).
 type Signature = midnight_base_crypto::schnorr::Signature;
@@ -80,6 +78,8 @@ fn map_version_specific_update(
 mod read;
 
 pub(crate) use read::Full;
+pub(crate) use read::decode;
+pub(crate) use read::read;
 #[cfg(test)]
 pub(crate) use read::tag;
 
@@ -89,58 +89,60 @@ pub(crate) fn system_transaction_tag() -> std::borrow::Cow<'static, str> {
     <ledger::structure::SystemTransaction as midnight_serialize::Tagged>::tag()
 }
 
-/// Deserializes a Ledger 8 transaction (including its tag) into the upstream
-/// type, first checking that the raw storage node count stays within
-/// [`crate::DEFAULT_MAX_NODES`] and that expanding shared subtrees stays within
-/// [`crate::DEFAULT_MAX_WRITTEN_OUT_NODES`].
-pub(crate) fn decode(bytes: &[u8]) -> Result<Full, ReadError> {
-    read::check_node_limit(bytes, crate::DEFAULT_MAX_NODES)?;
-    within_written_out_size(bytes, crate::DEFAULT_MAX_WRITTEN_OUT_NODES)?;
-    read::decode(bytes)
+struct WrittenOutVisitor {
+    written_out: Vec<u64>,
+    current_size: u64,
 }
 
-/// Reads a Ledger 8 transaction (including its tag) within `limits`, first
-/// checking that the raw storage node count stays within `limits.max_nodes` and
-/// that expanding shared subtrees stays within `limits.max_written_out_nodes`.
-pub(crate) fn read(bytes: &[u8], limits: Limits) -> Result<Transaction, ReadError> {
-    read::check_node_limit(bytes, limits.max_nodes)?;
-    within_written_out_size(bytes, limits.max_written_out_nodes)?;
-    read::read(bytes, limits)
+impl read::NodeVisitor for WrittenOutVisitor {
+    fn on_start(&mut self, capacity_hint: usize) {
+        self.written_out.reserve(capacity_hint);
+    }
+
+    fn on_child(&mut self, node: usize, child: u64) -> Result<(), ReadError> {
+        let child = usize::try_from(child)
+            .ok()
+            .and_then(|child| self.written_out.get(child))
+            .ok_or_else(|| format!("its node {node} has a child that does not come before it"))?;
+        self.current_size = self.current_size.saturating_add(*child);
+        Ok(())
+    }
+
+    fn on_node_end(&mut self) {
+        self.written_out.push(self.current_size);
+        self.current_size = 1;
+    }
 }
 
-/// Checks that the storage node graph after the serialization tag in `bytes`
-/// has at most `max_written_out_nodes` nodes when written out in full.
+/// Checks `limits.max_nodes`, `limits.max_child_refs`, and
+/// `limits.max_written_out_nodes` in one pass over the raw `TopoSortedNodes`
+/// list after the serialization tag in `bytes`.
 ///
 /// Because `TopoSortedNodes` lists every node's children before the node
 /// itself and places the root last, a single pass computes each node's
-/// written-out size from its children's sizes.
-fn within_written_out_size(bytes: &[u8], max_written_out_nodes: u64) -> Result<(), ReadError> {
-    let (_, mut graph) =
-        crate::tags::split_tag_and_body(bytes).ok_or("the bytes do not start with a tag")?;
+/// written-out size from its children's sizes using a vector bounded by
+/// `limits.max_nodes`.
+fn check_node_graph(bytes: &[u8], limits: Limits) -> Result<(), ReadError> {
+    let mut visitor = WrittenOutVisitor {
+        written_out: Vec::new(),
+        current_size: 1,
+    };
 
-    let graph = TopoSortedNodes::deserialize(&mut graph, 0).map_err(|error| error.to_string())?;
+    let completed =
+        read::scan_node_list(bytes, limits.max_nodes, limits.max_child_refs, &mut visitor)?;
 
-    let mut written_out: Vec<u64> = Vec::with_capacity(graph.nodes.len());
-
-    for (at, node) in graph.nodes.iter().enumerate() {
-        let mut size = 1u64;
-
-        for child in &node.child_indices {
-            let child = usize::try_from(*child)
-                .ok()
-                .and_then(|child| written_out.get(child))
-                .ok_or_else(|| format!("its node {at} has a child that does not come before it"))?;
-            size = size.saturating_add(*child);
-        }
-
-        written_out.push(size);
+    if !completed {
+        return Ok(());
     }
 
-    match written_out.last() {
-        Some(size) if *size > max_written_out_nodes => Err(ReadError::LimitExceeded(format!(
-            "its storage nodes come to {size} written out in full, more than the \
-             {max_written_out_nodes} written-out node limit"
-        ))),
+    match visitor.written_out.last() {
+        Some(size) if *size > limits.max_written_out_nodes => {
+            Err(ReadError::LimitExceeded(format!(
+                "its storage nodes come to {size} written out in full, more than the \
+                 {} written-out node limit",
+                limits.max_written_out_nodes
+            )))
+        }
         _ => Ok(()),
     }
 }

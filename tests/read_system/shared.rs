@@ -491,6 +491,7 @@ fn max_nodes_limit_does_not_apply_to_system_transactions() {
 
     let mut limits = Limits::default();
     limits.max_nodes = 0;
+    limits.max_child_refs = 0;
     let read = read_system_transaction_with_limits(&bytes, limits).unwrap();
     assert_eq!(
         read.kind,

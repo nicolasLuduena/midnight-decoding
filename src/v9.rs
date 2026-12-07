@@ -20,7 +20,7 @@ use storage::DefaultDB;
 
 use crate::contained::ReadError;
 use crate::events::{EventType, Log, Logged};
-use crate::{LedgerVersion, MaintenanceChange};
+use crate::{LedgerVersion, Limits, MaintenanceChange};
 
 /// Signature type for Ledger 9 transactions (Schnorr or ECDSA).
 type Signature = ledger::structure::Signature;
@@ -67,6 +67,13 @@ fn map_version_specific_update(
         }
         _ => Ok(None),
     }
+}
+
+/// Checks `limits.max_nodes` and `limits.max_child_refs` in one
+/// allocation-free pass over the raw `TopoSortedNodes` list.
+fn check_node_graph(bytes: &[u8], limits: Limits) -> Result<(), ReadError> {
+    read::scan_node_list(bytes, limits.max_nodes, limits.max_child_refs, &mut ())?;
+    Ok(())
 }
 
 // Shared reader body compiled once per compatible ledger version.

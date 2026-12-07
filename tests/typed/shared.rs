@@ -10,7 +10,8 @@ use midnight_decoding::typed::midnight_base_crypto::fab::AlignedValue;
 use midnight_decoding::typed::midnight_base_crypto::hash::HashOutput;
 use midnight_decoding::typed::midnight_serialize::{RECURSION_LIMIT, Tagged, tagged_serialize};
 use midnight_decoding::{
-    DEFAULT_MAX_ITEMS, DEFAULT_MAX_TRANSACTION_SIZE, Error, inspect, read_transaction,
+    DEFAULT_MAX_CHILD_REFS, DEFAULT_MAX_ITEMS, DEFAULT_MAX_NODES, DEFAULT_MAX_TRANSACTION_SIZE,
+    Error, Limits, inspect, read_transaction,
 };
 
 use super::typed_version::{
@@ -175,9 +176,57 @@ fn truncated_and_garbage_bytes_are_malformed() {
     let mut huge_nodes = OWN_PREFIX.as_bytes().to_vec();
     huge_nodes.extend([0xfe, 0xff, 0xff, 0xff]);
     let err = typed_version::decode_transaction(&huge_nodes).unwrap_err();
-    assert!(matches!(err, Error::LimitExceeded(_)), "{err:?}");
+    assert!(
+        matches!(
+            &err,
+            Error::LimitExceeded(reason) if reason.contains(&DEFAULT_MAX_NODES.to_string())
+        ),
+        "{err:?}"
+    );
     assert!(!err.is_retryable());
     assert_no_tool_name(&err);
+
+    // One node claiming roughly a billion child references is refused before
+    // decoding by the child-reference limit.
+    let mut huge_refs = OWN_PREFIX.as_bytes().to_vec();
+    huge_refs.extend([0x04, 0xfe, 0xff, 0xff, 0xff]);
+    let err = typed_version::decode_transaction(&huge_refs).unwrap_err();
+    assert!(
+        matches!(
+            &err,
+            Error::LimitExceeded(reason) if reason.contains(&DEFAULT_MAX_CHILD_REFS.to_string())
+        ),
+        "{err:?}"
+    );
+    assert!(!err.is_retryable());
+    assert_no_tool_name(&err);
+}
+
+#[test]
+fn decode_transaction_with_limits_enforces_size_and_node_limits_and_ignores_read_only_fields() {
+    let real = real_bytes();
+
+    // Byte size limit applies via Limits.
+    let mut limits = Limits::default();
+    limits.max_transaction_size = 100;
+    let err = typed_version::decode_transaction_with_limits(&real, limits).unwrap_err();
+    assert_eq!(
+        err,
+        Error::TooLarge {
+            size: real.len(),
+            limit: 100,
+        }
+    );
+
+    // Read-only fields do not apply to typed decode.
+    let mut limits = Limits::default();
+    limits.max_items = 0;
+    limits.max_hashed_bytes = 0;
+    limits.max_intent_hash_bytes = 0;
+    limits.max_transcript_ops = 0;
+    limits.max_logged_bytes = 0;
+    let decoded = typed_version::decode_transaction_with_limits(&real, limits).unwrap();
+    assert_eq!(to_hex(&decoded.transaction_hash().0.0), EXPECTED_HASH);
 }
 
 #[test]

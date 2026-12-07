@@ -2,14 +2,12 @@
 //!
 //! Available when the `ledger-9` feature is enabled.
 //!
-//! Decoding through this module enforces the byte size limit and runs on a
-//! dedicated 64 MiB stack thread (plus the pre-decode
-//! [`crate::DEFAULT_MAX_NODES`] storage-node count guard on user transactions
-//! so hostile node lists cannot exhaust memory during upstream
-//! deserialization; typed decode has no [`crate::Limits`] parameter). The
-//! item, hashing, transcript, and logged-byte limits in [`crate::Limits`]
-//! apply only to Read; walking the returned upstream types is the caller's
-//! responsibility.
+//! Decoding through this module runs on a dedicated 64 MiB stack thread.
+//! User-transaction decoders enforce `max_transaction_size`, `max_nodes`, and
+//! `max_child_refs` (configurable via [`decode_transaction_with_limits`]).
+//! System-transaction decoders enforce only the byte size limit. The item,
+//! hashing, transcript, and logged-byte limits in [`crate::Limits`] apply only
+//! to Read; walking the returned upstream types is the caller's responsibility.
 //!
 //! # Examples
 //!
@@ -61,5 +59,5 @@ mod shared;
 
 pub use shared::{
     decode_system_transaction, decode_system_transaction_with_max_size, decode_transaction,
-    decode_transaction_with_max_size,
+    decode_transaction_with_limits, decode_transaction_with_max_size,
 };

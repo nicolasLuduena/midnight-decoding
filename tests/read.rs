@@ -11,8 +11,8 @@ use midnight_decoding::{
 use midnight_decoding::ContractAction;
 #[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
 use midnight_decoding::{
-    ActionKind, ContractEvents, DEFAULT_MAX_NODES, Part, TransactionIdentifier, TransactionKind,
-    inspect,
+    ActionKind, ContractEvents, DEFAULT_MAX_CHILD_REFS, DEFAULT_MAX_NODES, Part,
+    TransactionIdentifier, TransactionKind, inspect,
 };
 #[cfg(feature = "ledger-9")]
 use midnight_decoding::{ContractEvent, EventType};
@@ -39,11 +39,49 @@ fn many_childless_nodes(tag_prefix: &str, count: u32) -> Vec<u8> {
 }
 
 #[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
-fn node_count_prefix(tag_prefix: &str, bytes: &[u8]) -> usize {
+fn many_tiny_nodes(tag_prefix: &str, count: usize) -> Vec<u8> {
+    use midnight_decoding::typed::midnight_serialize::Serializable;
+    use midnight_decoding::typed::midnight_storage_core::arena::{TopoSortedNode, TopoSortedNodes};
+
+    let nodes = TopoSortedNodes {
+        nodes: vec![TopoSortedNode::default(); count],
+    };
+    let mut bytes = tag_prefix.as_bytes().to_vec();
+    nodes.serialize(&mut bytes).unwrap();
+    bytes
+}
+
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+fn fan_out_nodes(tag_prefix: &str, child_refs: usize) -> Vec<u8> {
+    use midnight_decoding::typed::midnight_serialize::Serializable;
+    use midnight_decoding::typed::midnight_storage_core::arena::{TopoSortedNode, TopoSortedNodes};
+
+    let nodes = TopoSortedNodes {
+        nodes: vec![
+            TopoSortedNode {
+                child_indices: vec![],
+                data: vec![0],
+            },
+            TopoSortedNode {
+                child_indices: vec![0; child_refs],
+                data: vec![],
+            },
+        ],
+    };
+    let mut bytes = tag_prefix.as_bytes().to_vec();
+    nodes.serialize(&mut bytes).unwrap();
+    bytes
+}
+
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+fn node_and_child_ref_counts(tag_prefix: &str, bytes: &[u8]) -> (usize, usize) {
     use midnight_decoding::typed::midnight_serialize::Deserializable;
+    use midnight_decoding::typed::midnight_storage_core::arena::TopoSortedNodes;
 
     let mut body = &bytes[tag_prefix.len()..];
-    u32::deserialize(&mut body, 0).unwrap() as usize
+    let graph = TopoSortedNodes::deserialize(&mut body, 0).unwrap();
+    let child_refs = graph.nodes.iter().map(|n| n.child_indices.len()).sum();
+    (graph.nodes.len(), child_refs)
 }
 
 #[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
@@ -77,10 +115,15 @@ fn assert_garbage_after_tag_is_malformed(tag: &str) {
         bytes.extend(garbage(len));
 
         let err = read_transaction(&bytes).unwrap_err();
+        // Pre-decode storage-node and child-reference limits are decided from
+        // the raw node list before full validation, so arbitrary garbage that
+        // decodes a huge count is reported as `LimitExceeded` rather than
+        // `Malformed`.
         assert!(
-            matches!(err, Error::Malformed(_)),
+            matches!(err, Error::Malformed(_) | Error::LimitExceeded(_)),
             "{tag} {len} bytes: {err:?}"
         );
+        assert!(!err.is_retryable());
         assert_no_tool_name(&err);
     }
 }
@@ -104,8 +147,23 @@ fn assert_huge_length_prefix_is_refused(tag: &str) {
     assert!(!err.is_retryable());
     assert_no_tool_name(&err);
 
+    // One node claiming roughly a billion child references, followed by
+    // nothing: refused before decoding by the child-reference limit.
+    let mut child_refs = tag.to_vec();
+    child_refs.extend([0x04, 0xfe, 0xff, 0xff, 0xff]);
+    let err = read_transaction(&child_refs).unwrap_err();
+    assert!(
+        matches!(
+            &err,
+            Error::LimitExceeded(reason) if reason.contains(&DEFAULT_MAX_CHILD_REFS.to_string())
+        ),
+        "{err:?}"
+    );
+    assert!(!err.is_retryable());
+    assert_no_tool_name(&err);
+
     // One node without children claiming roughly a billion bytes of data,
-    // followed by 16 bytes: passes the node count limit and is malformed.
+    // followed by 16 bytes: passes the node and child-ref limits and is malformed.
     let mut data = tag.to_vec();
     data.extend([0x04, 0x00, 0xfe, 0xff, 0xff, 0xff]);
     data.extend([0xab; 16]);
@@ -482,6 +540,72 @@ mod ledger_9 {
             midnight_decoding::typed::v9::decode_transaction_with_max_size(&hostile, hostile.len())
                 .unwrap_err();
         assert_eq!(typed_custom_err, typed_err);
+
+        // Exact boundary: DEFAULT_MAX_NODES + 1 real 2-byte tiny nodes present
+        // in the bytes is also refused on both paths.
+        let over_nodes = DEFAULT_MAX_NODES + 1;
+        let tiny_hostile = many_tiny_nodes(LEDGER_9_TAG, over_nodes);
+        assert!(tiny_hostile.len() <= DEFAULT_MAX_TRANSACTION_SIZE);
+        let read_tiny_err = read_transaction(&tiny_hostile).unwrap_err();
+        assert!(
+            matches!(
+                &read_tiny_err,
+                Error::LimitExceeded(reason)
+                    if reason.contains(&over_nodes.to_string())
+                        && reason.contains(&DEFAULT_MAX_NODES.to_string())
+            ),
+            "{read_tiny_err:?}"
+        );
+        let typed_tiny_err =
+            midnight_decoding::typed::v9::decode_transaction(&tiny_hostile).unwrap_err();
+        assert_eq!(typed_tiny_err, read_tiny_err);
+    }
+
+    #[test]
+    fn hostile_fan_out_child_refs_are_refused_quickly_for_ledger_9() {
+        use std::time::{Duration, Instant};
+
+        let over_refs = DEFAULT_MAX_CHILD_REFS + 1;
+        let hostile = fan_out_nodes(LEDGER_9_TAG, over_refs);
+        assert!(
+            hostile.len() <= DEFAULT_MAX_TRANSACTION_SIZE,
+            "{} bytes",
+            hostile.len()
+        );
+
+        let start = Instant::now();
+        let read_err = read_transaction(&hostile).unwrap_err();
+        let read_took = start.elapsed();
+        assert!(
+            matches!(
+                &read_err,
+                Error::LimitExceeded(reason)
+                    if reason.contains(&over_refs.to_string())
+                        && reason.contains(&DEFAULT_MAX_CHILD_REFS.to_string())
+            ),
+            "{read_err:?}"
+        );
+        assert!(!read_err.is_retryable());
+        assert!(read_took < Duration::from_secs(2), "took {read_took:?}");
+        assert_no_tool_name(&read_err);
+
+        let start = Instant::now();
+        let typed_err = midnight_decoding::typed::v9::decode_transaction(&hostile).unwrap_err();
+        let typed_took = start.elapsed();
+        assert_eq!(typed_err, read_err);
+        assert!(typed_took < Duration::from_secs(2), "took {typed_took:?}");
+
+        let typed_max_size_err =
+            midnight_decoding::typed::v9::decode_transaction_with_max_size(&hostile, hostile.len())
+                .unwrap_err();
+        assert_eq!(typed_max_size_err, typed_err);
+
+        let typed_limits_err = midnight_decoding::typed::v9::decode_transaction_with_limits(
+            &hostile,
+            Limits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(typed_limits_err, typed_err);
     }
 
     #[test]
@@ -489,7 +613,7 @@ mod ledger_9 {
         use midnight_decoding::typed::midnight_serialize::Serializable;
 
         let bytes = preprod_ledger_9_transaction();
-        let count = node_count_prefix(LEDGER_9_TAG, &bytes);
+        let (count, _) = node_and_child_ref_counts(LEDGER_9_TAG, &bytes);
         assert!(count > 10);
 
         let mut limits = Limits::default();
@@ -506,11 +630,18 @@ mod ledger_9 {
         );
         assert!(!too_tight.is_retryable());
         assert_no_tool_name(&too_tight);
+        let typed_too_tight =
+            midnight_decoding::typed::v9::decode_transaction_with_limits(&bytes, limits)
+                .unwrap_err();
+        assert_eq!(typed_too_tight, too_tight);
 
         let mut limits = Limits::default();
         limits.max_nodes = count;
         let exact = read_transaction_with_limits(&bytes, limits).unwrap();
         assert_eq!(exact.ledger_version, LedgerVersion::V9);
+        let typed_exact =
+            midnight_decoding::typed::v9::decode_transaction_with_limits(&bytes, limits).unwrap();
+        assert_eq!(typed_exact.transaction_hash().0.0, exact.hash);
 
         // A payload claiming DEFAULT_MAX_NODES + 1 nodes is refused by default,
         // and passes the node check (failing as malformed on the truncated body)
@@ -524,11 +655,107 @@ mod ledger_9 {
             matches!(&default_err, Error::LimitExceeded(_)),
             "{default_err:?}"
         );
+        let typed_default_err =
+            midnight_decoding::typed::v9::decode_transaction(&above_default).unwrap_err();
+        assert_eq!(typed_default_err, default_err);
 
         let mut limits = Limits::default();
         limits.max_nodes = DEFAULT_MAX_NODES + 1;
         let raised_err = read_transaction_with_limits(&above_default, limits).unwrap_err();
         assert!(matches!(&raised_err, Error::Malformed(_)), "{raised_err:?}");
+        let typed_raised_err =
+            midnight_decoding::typed::v9::decode_transaction_with_limits(&above_default, limits)
+                .unwrap_err();
+        assert!(
+            matches!(&typed_raised_err, Error::Malformed(_)),
+            "{typed_raised_err:?}"
+        );
+    }
+
+    #[test]
+    fn caller_can_configure_and_raise_max_child_refs_for_ledger_9() {
+        use midnight_decoding::typed::midnight_serialize::Serializable;
+
+        let bytes = preprod_ledger_9_transaction();
+        let (_, refs) = node_and_child_ref_counts(LEDGER_9_TAG, &bytes);
+        assert!(refs > 10);
+
+        let mut limits = Limits::default();
+        limits.max_child_refs = refs - 1;
+        let too_tight = read_transaction_with_limits(&bytes, limits).unwrap_err();
+        assert!(
+            matches!(
+                &too_tight,
+                Error::LimitExceeded(reason)
+                    if reason.contains(&refs.to_string())
+                        && reason.contains(&(refs - 1).to_string())
+            ),
+            "{too_tight:?}"
+        );
+        assert!(!too_tight.is_retryable());
+        assert_no_tool_name(&too_tight);
+        let typed_too_tight =
+            midnight_decoding::typed::v9::decode_transaction_with_limits(&bytes, limits)
+                .unwrap_err();
+        assert_eq!(typed_too_tight, too_tight);
+
+        let mut limits = Limits::default();
+        limits.max_child_refs = refs;
+        let exact = read_transaction_with_limits(&bytes, limits).unwrap();
+        assert_eq!(exact.ledger_version, LedgerVersion::V9);
+        let typed_exact =
+            midnight_decoding::typed::v9::decode_transaction_with_limits(&bytes, limits).unwrap();
+        assert_eq!(typed_exact.transaction_hash().0.0, exact.hash);
+
+        // Raising max_child_refs past DEFAULT_MAX_CHILD_REFS changes the
+        // outcome from LimitExceeded to upstream's Malformed for both Read and
+        // typed decode.
+        let mut above_default = LEDGER_9_TAG.as_bytes().to_vec();
+        1u32.serialize(&mut above_default).unwrap();
+        ((DEFAULT_MAX_CHILD_REFS + 1) as u32)
+            .serialize(&mut above_default)
+            .unwrap();
+        assert!(matches!(
+            read_transaction(&above_default),
+            Err(Error::LimitExceeded(_))
+        ));
+        assert!(matches!(
+            midnight_decoding::typed::v9::decode_transaction(&above_default),
+            Err(Error::LimitExceeded(_))
+        ));
+
+        let mut limits = Limits::default();
+        limits.max_child_refs = DEFAULT_MAX_CHILD_REFS + 1;
+        assert!(matches!(
+            read_transaction_with_limits(&above_default, limits),
+            Err(Error::Malformed(_))
+        ));
+        assert!(matches!(
+            midnight_decoding::typed::v9::decode_transaction_with_limits(&above_default, limits),
+            Err(Error::Malformed(_))
+        ));
+
+        // Same on a complete 2-node fan-out graph when crossing a configured limit.
+        let small_fan_out = fan_out_nodes(LEDGER_9_TAG, 16);
+        let mut limits = Limits::default();
+        limits.max_child_refs = 15;
+        assert!(matches!(
+            read_transaction_with_limits(&small_fan_out, limits),
+            Err(Error::LimitExceeded(_))
+        ));
+        assert!(matches!(
+            midnight_decoding::typed::v9::decode_transaction_with_limits(&small_fan_out, limits),
+            Err(Error::LimitExceeded(_))
+        ));
+        limits.max_child_refs = 16;
+        assert!(matches!(
+            read_transaction_with_limits(&small_fan_out, limits),
+            Err(Error::Malformed(_))
+        ));
+        assert!(matches!(
+            midnight_decoding::typed::v9::decode_transaction_with_limits(&small_fan_out, limits),
+            Err(Error::Malformed(_))
+        ));
     }
 
     #[test]
@@ -719,6 +946,72 @@ mod ledger_8 {
             midnight_decoding::typed::v8::decode_transaction_with_max_size(&hostile, hostile.len())
                 .unwrap_err();
         assert_eq!(typed_custom_err, typed_err);
+
+        // Exact boundary: DEFAULT_MAX_NODES + 1 real 2-byte tiny nodes present
+        // in the bytes is also refused on both paths.
+        let over_nodes = DEFAULT_MAX_NODES + 1;
+        let tiny_hostile = many_tiny_nodes(LEDGER_8_TAG, over_nodes);
+        assert!(tiny_hostile.len() <= DEFAULT_MAX_TRANSACTION_SIZE);
+        let read_tiny_err = read_transaction(&tiny_hostile).unwrap_err();
+        assert!(
+            matches!(
+                &read_tiny_err,
+                Error::LimitExceeded(reason)
+                    if reason.contains(&over_nodes.to_string())
+                        && reason.contains(&DEFAULT_MAX_NODES.to_string())
+            ),
+            "{read_tiny_err:?}"
+        );
+        let typed_tiny_err =
+            midnight_decoding::typed::v8::decode_transaction(&tiny_hostile).unwrap_err();
+        assert_eq!(typed_tiny_err, read_tiny_err);
+    }
+
+    #[test]
+    fn hostile_fan_out_child_refs_are_refused_quickly_for_ledger_8() {
+        use std::time::{Duration, Instant};
+
+        let over_refs = DEFAULT_MAX_CHILD_REFS + 1;
+        let hostile = fan_out_nodes(LEDGER_8_TAG, over_refs);
+        assert!(
+            hostile.len() <= DEFAULT_MAX_TRANSACTION_SIZE,
+            "{} bytes",
+            hostile.len()
+        );
+
+        let start = Instant::now();
+        let read_err = read_transaction(&hostile).unwrap_err();
+        let read_took = start.elapsed();
+        assert!(
+            matches!(
+                &read_err,
+                Error::LimitExceeded(reason)
+                    if reason.contains(&over_refs.to_string())
+                        && reason.contains(&DEFAULT_MAX_CHILD_REFS.to_string())
+            ),
+            "{read_err:?}"
+        );
+        assert!(!read_err.is_retryable());
+        assert!(read_took < Duration::from_secs(2), "took {read_took:?}");
+        assert_no_tool_name(&read_err);
+
+        let start = Instant::now();
+        let typed_err = midnight_decoding::typed::v8::decode_transaction(&hostile).unwrap_err();
+        let typed_took = start.elapsed();
+        assert_eq!(typed_err, read_err);
+        assert!(typed_took < Duration::from_secs(2), "took {typed_took:?}");
+
+        let typed_max_size_err =
+            midnight_decoding::typed::v8::decode_transaction_with_max_size(&hostile, hostile.len())
+                .unwrap_err();
+        assert_eq!(typed_max_size_err, typed_err);
+
+        let typed_limits_err = midnight_decoding::typed::v8::decode_transaction_with_limits(
+            &hostile,
+            Limits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(typed_limits_err, typed_err);
     }
 
     #[test]
@@ -726,7 +1019,7 @@ mod ledger_8 {
         use midnight_decoding::typed::midnight_serialize::Serializable;
 
         let bytes = preprod_ledger_8_transaction();
-        let count = node_count_prefix(LEDGER_8_TAG, &bytes);
+        let (count, _) = node_and_child_ref_counts(LEDGER_8_TAG, &bytes);
         assert!(count > 10);
 
         let mut limits = Limits::default();
@@ -743,11 +1036,18 @@ mod ledger_8 {
         );
         assert!(!too_tight.is_retryable());
         assert_no_tool_name(&too_tight);
+        let typed_too_tight =
+            midnight_decoding::typed::v8::decode_transaction_with_limits(&bytes, limits)
+                .unwrap_err();
+        assert_eq!(typed_too_tight, too_tight);
 
         let mut limits = Limits::default();
         limits.max_nodes = count;
         let exact = read_transaction_with_limits(&bytes, limits).unwrap();
         assert_eq!(exact.ledger_version, LedgerVersion::V8);
+        let typed_exact =
+            midnight_decoding::typed::v8::decode_transaction_with_limits(&bytes, limits).unwrap();
+        assert_eq!(typed_exact.transaction_hash().0.0, exact.hash);
 
         // A payload claiming DEFAULT_MAX_NODES + 1 nodes is refused by default,
         // and passes the node check (failing as malformed on the truncated body)
@@ -761,11 +1061,107 @@ mod ledger_8 {
             matches!(&default_err, Error::LimitExceeded(_)),
             "{default_err:?}"
         );
+        let typed_default_err =
+            midnight_decoding::typed::v8::decode_transaction(&above_default).unwrap_err();
+        assert_eq!(typed_default_err, default_err);
 
         let mut limits = Limits::default();
         limits.max_nodes = DEFAULT_MAX_NODES + 1;
         let raised_err = read_transaction_with_limits(&above_default, limits).unwrap_err();
         assert!(matches!(&raised_err, Error::Malformed(_)), "{raised_err:?}");
+        let typed_raised_err =
+            midnight_decoding::typed::v8::decode_transaction_with_limits(&above_default, limits)
+                .unwrap_err();
+        assert!(
+            matches!(&typed_raised_err, Error::Malformed(_)),
+            "{typed_raised_err:?}"
+        );
+    }
+
+    #[test]
+    fn caller_can_configure_and_raise_max_child_refs_for_ledger_8() {
+        use midnight_decoding::typed::midnight_serialize::Serializable;
+
+        let bytes = preprod_ledger_8_transaction();
+        let (_, refs) = node_and_child_ref_counts(LEDGER_8_TAG, &bytes);
+        assert!(refs > 10);
+
+        let mut limits = Limits::default();
+        limits.max_child_refs = refs - 1;
+        let too_tight = read_transaction_with_limits(&bytes, limits).unwrap_err();
+        assert!(
+            matches!(
+                &too_tight,
+                Error::LimitExceeded(reason)
+                    if reason.contains(&refs.to_string())
+                        && reason.contains(&(refs - 1).to_string())
+            ),
+            "{too_tight:?}"
+        );
+        assert!(!too_tight.is_retryable());
+        assert_no_tool_name(&too_tight);
+        let typed_too_tight =
+            midnight_decoding::typed::v8::decode_transaction_with_limits(&bytes, limits)
+                .unwrap_err();
+        assert_eq!(typed_too_tight, too_tight);
+
+        let mut limits = Limits::default();
+        limits.max_child_refs = refs;
+        let exact = read_transaction_with_limits(&bytes, limits).unwrap();
+        assert_eq!(exact.ledger_version, LedgerVersion::V8);
+        let typed_exact =
+            midnight_decoding::typed::v8::decode_transaction_with_limits(&bytes, limits).unwrap();
+        assert_eq!(typed_exact.transaction_hash().0.0, exact.hash);
+
+        // Raising max_child_refs past DEFAULT_MAX_CHILD_REFS changes the
+        // outcome from LimitExceeded to upstream's Malformed for both Read and
+        // typed decode.
+        let mut above_default = LEDGER_8_TAG.as_bytes().to_vec();
+        1u32.serialize(&mut above_default).unwrap();
+        ((DEFAULT_MAX_CHILD_REFS + 1) as u32)
+            .serialize(&mut above_default)
+            .unwrap();
+        assert!(matches!(
+            read_transaction(&above_default),
+            Err(Error::LimitExceeded(_))
+        ));
+        assert!(matches!(
+            midnight_decoding::typed::v8::decode_transaction(&above_default),
+            Err(Error::LimitExceeded(_))
+        ));
+
+        let mut limits = Limits::default();
+        limits.max_child_refs = DEFAULT_MAX_CHILD_REFS + 1;
+        assert!(matches!(
+            read_transaction_with_limits(&above_default, limits),
+            Err(Error::Malformed(_))
+        ));
+        assert!(matches!(
+            midnight_decoding::typed::v8::decode_transaction_with_limits(&above_default, limits),
+            Err(Error::Malformed(_))
+        ));
+
+        // Same on a complete 2-node fan-out graph when crossing a configured limit.
+        let small_fan_out = fan_out_nodes(LEDGER_8_TAG, 16);
+        let mut limits = Limits::default();
+        limits.max_child_refs = 15;
+        assert!(matches!(
+            read_transaction_with_limits(&small_fan_out, limits),
+            Err(Error::LimitExceeded(_))
+        ));
+        assert!(matches!(
+            midnight_decoding::typed::v8::decode_transaction_with_limits(&small_fan_out, limits),
+            Err(Error::LimitExceeded(_))
+        ));
+        limits.max_child_refs = 16;
+        assert!(matches!(
+            read_transaction_with_limits(&small_fan_out, limits),
+            Err(Error::Malformed(_))
+        ));
+        assert!(matches!(
+            midnight_decoding::typed::v8::decode_transaction_with_limits(&small_fan_out, limits),
+            Err(Error::Malformed(_))
+        ));
     }
 
     #[test]
