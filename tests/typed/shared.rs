@@ -23,7 +23,6 @@ use super::{
     EXPECTED_HASH, OTHER_TAG, OTHER_VERSION_NAME, OWN_PREFIX, VERSION_NAME, other_bytes, real_bytes,
 };
 use crate::common::assert_no_tool_name;
-use crate::to_hex;
 
 #[test]
 fn real_fixture_decodes_to_upstream_transaction_and_computes_its_hash() {
@@ -31,7 +30,7 @@ fn real_fixture_decodes_to_upstream_transaction_and_computes_its_hash() {
     let tx: Transaction = typed_version::decode_transaction(&bytes).unwrap();
 
     let hash: HashOutput = tx.transaction_hash().0;
-    assert_eq!(to_hex(&hash.0), EXPECTED_HASH);
+    assert_eq!(hex::encode(hash.0), EXPECTED_HASH);
     assert_eq!(hash.0, inspect(&bytes).unwrap().hash);
     assert_eq!(hash.0, read_transaction(&bytes).unwrap().hash);
     assert!(matches!(
@@ -226,7 +225,7 @@ fn decode_transaction_with_limits_enforces_size_and_node_limits_and_ignores_read
     limits.max_transcript_ops = 0;
     limits.max_logged_bytes = 0;
     let decoded = typed_version::decode_transaction_with_limits(&real, limits).unwrap();
-    assert_eq!(to_hex(&decoded.transaction_hash().0.0), EXPECTED_HASH);
+    assert_eq!(hex::encode(decoded.transaction_hash().0.0), EXPECTED_HASH);
 }
 
 #[test]
