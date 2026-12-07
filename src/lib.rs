@@ -159,7 +159,7 @@ impl Inspection {
 pub enum Error {
     /// The bytes do not start with a well-formed `midnight:<tag>:` prefix
     /// whose closing `:` appears within the tag length limit and whose tag is
-    /// valid UTF-8 without control characters.
+    /// printable ASCII (no control characters or non-ASCII bytes).
     #[error("the bytes do not start with a Midnight serialization tag")]
     NotTagged,
 
@@ -232,8 +232,9 @@ impl Error {
 /// # Errors
 ///
 /// Returns [`Error::NotTagged`] if `bytes` does not start with `midnight:`,
-/// has an empty or non-UTF-8 tag, contains a control character in the tag, or
-/// has no closing `:` within 512 bytes of `midnight:`.
+/// has an empty tag, has a tag byte that is not printable ASCII (a control
+/// character or any non-ASCII byte), or has no closing `:` within
+/// 512 bytes of `midnight:`.
 ///
 /// # Examples
 ///

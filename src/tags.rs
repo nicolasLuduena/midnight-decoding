@@ -48,10 +48,12 @@ pub(crate) fn split_tag_and_body(bytes: &[u8]) -> Option<(&str, &[u8])> {
     if end == 0 {
         return None;
     }
-    let tag = std::str::from_utf8(&rest[..end]).ok()?;
-    if tag.chars().any(char::is_control) {
+    // Real tags are printable ASCII. Refusing everything else keeps terminal
+    // escapes and invisible or direction-changing Unicode out of logs.
+    if !rest[..end].iter().all(|byte| matches!(byte, b' '..=b'~')) {
         return None;
     }
+    let tag = std::str::from_utf8(&rest[..end]).ok()?;
     Some((tag, &rest[end + 1..]))
 }
 

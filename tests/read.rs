@@ -78,11 +78,14 @@ fn bytes_without_a_serialization_tag_are_not_a_transaction() {
 }
 
 #[test]
-fn tags_with_control_characters_are_not_tagged() {
+fn tags_that_are_not_printable_ascii_are_not_tagged() {
     let hostile: &[&[u8]] = &[
         b"midnight:\x1b[2J\x1b[31mforged entry:",
         b"midnight:transaction\nforged:",
         b"midnight:transaction\0hidden:",
+        // U+202E (right-to-left override) and U+200B (zero-width space).
+        b"midnight:transaction\xe2\x80\xaeforged:",
+        b"midnight:transaction\xe2\x80\x8bv9:",
     ];
 
     for bytes in hostile {
