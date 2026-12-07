@@ -140,6 +140,21 @@ fn bytes_without_a_valid_midnight_tag_return_not_tagged() {
 }
 
 #[test]
+fn tags_with_control_characters_return_not_tagged() {
+    let hostile: &[&[u8]] = &[
+        b"midnight:\x1b[2J\x1b[31mforged entry:",
+        b"midnight:transaction\nforged:",
+        b"midnight:transaction\0hidden:",
+    ];
+
+    for bytes in hostile {
+        let err = inspect(bytes).unwrap_err();
+        assert_eq!(err, Error::NotTagged, "{bytes:?}");
+        assert_no_tool_name(&err);
+    }
+}
+
+#[test]
 fn tag_must_end_within_its_length_limit() {
     // 511 tag bytes + closing ':' = 512 bytes after "midnight:": accepted.
     let mut at_limit = b"midnight:".to_vec();

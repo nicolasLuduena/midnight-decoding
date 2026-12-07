@@ -49,6 +49,9 @@ pub(crate) fn split_tag_and_body(bytes: &[u8]) -> Option<(&str, &[u8])> {
         return None;
     }
     let tag = std::str::from_utf8(&rest[..end]).ok()?;
+    if tag.chars().any(char::is_control) {
+        return None;
+    }
     Some((tag, &rest[end + 1..]))
 }
 

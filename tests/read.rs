@@ -3,8 +3,8 @@
 //! `midnight_decoding::read_transaction_with_limits` entry points.
 
 use midnight_decoding::{
-    DEFAULT_MAX_TRANSACTION_SIZE, Error, LedgerVersion, Limits, read_transaction,
-    read_transaction_with_limits,
+    DEFAULT_MAX_TRANSACTION_SIZE, Error, LedgerVersion, Limits, read_system_transaction,
+    read_transaction, read_transaction_with_limits,
 };
 
 #[cfg(feature = "ledger-8")]
@@ -47,6 +47,27 @@ fn bytes_without_a_serialization_tag_are_not_a_transaction() {
         assert_eq!(err, Error::NotTagged, "{bytes:?}");
         assert!(!err.is_retryable());
         assert_no_tool_name(&err);
+    }
+}
+
+#[test]
+fn tags_with_control_characters_are_not_tagged() {
+    let hostile: &[&[u8]] = &[
+        b"midnight:\x1b[2J\x1b[31mforged entry:",
+        b"midnight:transaction\nforged:",
+        b"midnight:transaction\0hidden:",
+    ];
+
+    for bytes in hostile {
+        let tx_err = read_transaction(bytes).unwrap_err();
+        assert_eq!(tx_err, Error::NotTagged, "transaction {bytes:?}");
+        assert!(!tx_err.is_retryable());
+        assert_no_tool_name(&tx_err);
+
+        let sys_err = read_system_transaction(bytes).unwrap_err();
+        assert_eq!(sys_err, Error::NotTagged, "system transaction {bytes:?}");
+        assert!(!sys_err.is_retryable());
+        assert_no_tool_name(&sys_err);
     }
 }
 
