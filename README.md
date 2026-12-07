@@ -39,7 +39,7 @@ Note that `info.hash` is the SHA-256 of the input bytes as given. For canonical 
 
 - transaction hash as computed by the ledger, ledger version, kind and reward-claim details, earliest time to live, and wallet-facing transaction `identifiers`;
 - every intent (`intents`) with its segment, ledger-computed intent hash, and time to live;
-- every contract action (`contract_actions`), including call entry points, deployed contract addresses and tagged serialized initial state, and maintenance update changes (authority replacement and inserted/removed verifier keys);
+- every contract action (`contract_actions`), including call entry points, deployed contract addresses and tagged serialized initial state, and maintenance update changes (authority replacement, inserted/removed verifier keys and IR, and count of unrecognized updates);
 - every unshielded input and created unshielded output (`unshielded_inputs`, `unshielded_outputs`), each carrying the `intent_hash` and `output_no` the ledger knows the coin by;
 - every shielded offer (`shielded_offers`) with its inputs (nullifiers, contract if any), outputs (commitments, contract if any, tagged ciphertexts if any), transients, declared value deltas per token type, and counts;
 - every Dust spend and Dust registration (`dust_actions.spends`, `dust_actions.registrations`) with all non-proof, non-signature fields alongside the fee totals;
