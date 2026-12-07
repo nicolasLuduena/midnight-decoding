@@ -124,11 +124,25 @@ pub fn timed_read(bytes: &[u8]) -> (ReadResult, Duration) {
     (result, start.elapsed())
 }
 
-/// Checks whether `result` is `Err(Error::Malformed(_))` whose message
-/// contains `why` and never mentions Oura.
+/// Checks whether `result` is `Err(Error::LimitExceeded(_))` whose message
+/// contains `why`, is not retryable, and never mentions Oura.
 pub fn refused(result: &ReadResult, why: &str) -> bool {
     match result {
+        Err(err @ Error::LimitExceeded(reason)) => {
+            assert!(!err.is_retryable(), "{err:?}");
+            assert!(!err.to_string().to_lowercase().contains("oura"), "{err}");
+            reason.contains(why)
+        }
+        _ => false,
+    }
+}
+
+/// Checks whether `result` is `Err(Error::Malformed(_))` whose message
+/// contains `why`, is not retryable, and never mentions Oura.
+pub fn malformed(result: &ReadResult, why: &str) -> bool {
+    match result {
         Err(err @ Error::Malformed(reason)) => {
+            assert!(!err.is_retryable(), "{err:?}");
             assert!(!err.to_string().to_lowercase().contains("oura"), "{err}");
             reason.contains(why)
         }
@@ -859,7 +873,7 @@ fn constructed_dust_amounts_that_add_up_past_what_fits_are_malformed() {
         dust.registrations = vec![registration(u128::MAX), registration(1)].into();
     }));
 
-    assert!(refused(&result, "add up"), "{result:?}");
+    assert!(malformed(&result, "add up"), "{result:?}");
 }
 
 #[test]
@@ -1661,5 +1675,5 @@ fn deeply_nested_state_does_not_overflow_a_small_caller_stack() {
         .spawn(move || read_bytes(&too_deep_bytes))
         .unwrap();
     let result = caller.join().unwrap();
-    assert!(refused(&result, "recursion"), "{result:?}");
+    assert!(malformed(&result, "recursion"), "{result:?}");
 }

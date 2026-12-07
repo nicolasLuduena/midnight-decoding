@@ -393,9 +393,10 @@ mod ledger_9 {
         )
         .unwrap_err();
         assert!(
-            matches!(&too_few_items, Error::Malformed(reason) if reason.contains("more than 4")),
+            matches!(&too_few_items, Error::LimitExceeded(reason) if reason.contains("more than 4")),
             "{too_few_items:?}"
         );
+        assert!(!too_few_items.is_retryable());
         assert_no_tool_name(&too_few_items);
 
         let exact_items = read_transaction_with_limits(
@@ -602,9 +603,10 @@ mod ledger_8 {
         )
         .unwrap_err();
         assert!(
-            matches!(&too_few_items, Error::Malformed(reason) if reason.contains("more than 3")),
+            matches!(&too_few_items, Error::LimitExceeded(reason) if reason.contains("more than 3")),
             "{too_few_items:?}"
         );
+        assert!(!too_few_items.is_retryable());
         assert_no_tool_name(&too_few_items);
 
         let exact_items = read_transaction_with_limits(

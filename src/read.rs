@@ -37,6 +37,7 @@ use super::transient_crypto::curve::Fr;
 use super::transient_crypto::proofs::Proof;
 use super::zswap::{CoinCiphertext, Offer as LedgerShieldedOffer};
 use super::{LEDGER_VERSION, LOGGED, Signature, write_intent_hash_data};
+use crate::contained::ReadError;
 use crate::events::{Log, Logged};
 use crate::model::entry_point_name;
 use crate::{
@@ -66,13 +67,13 @@ pub(crate) fn tag() -> Cow<'static, str> {
 /// Deserializes a transaction of this ledger version (including its tag) into
 /// the upstream ledger's own transaction type without applying Read's item
 /// limits.
-pub(crate) fn decode(mut bytes: &[u8]) -> Result<Full, String> {
-    tagged_deserialize(&mut bytes).map_err(|error| error.to_string())
+pub(crate) fn decode(mut bytes: &[u8]) -> Result<Full, ReadError> {
+    tagged_deserialize(&mut bytes).map_err(|error| ReadError::Malformed(error.to_string()))
 }
 
 /// Reads a transaction of this ledger version (including its tag) within
 /// `limits`.
-pub(crate) fn read(mut bytes: &[u8], limits: Limits) -> Result<Transaction, String> {
+pub(crate) fn read(mut bytes: &[u8], limits: Limits) -> Result<Transaction, ReadError> {
     let transaction: Full = tagged_deserialize(&mut bytes).map_err(|error| error.to_string())?;
 
     if let LedgerTransaction::Standard(standard) = &transaction {
@@ -140,13 +141,13 @@ impl Budget {
 
     /// Consumes `count` items from the budget, failing if the limit is
     /// exceeded.
-    fn take(&mut self, count: usize) -> Result<(), String> {
+    fn take(&mut self, count: usize) -> Result<(), ReadError> {
         self.remaining = self.remaining.checked_sub(count).ok_or_else(|| {
-            format!(
+            ReadError::LimitExceeded(format!(
                 "it holds more than {} intents, contract actions, coins, shielded offers \
                  and Dust actions",
                 self.limit
-            )
+            ))
         })?;
 
         Ok(())
@@ -155,7 +156,7 @@ impl Budget {
 
 /// Verifies that `standard` holds at most `max_items` items by summing the
 /// lengths stored with each list before walking any list's elements.
-fn within_budget(standard: &Standard, max_items: usize) -> Result<(), String> {
+fn within_budget(standard: &Standard, max_items: usize) -> Result<(), ReadError> {
     let mut budget = Budget::new(max_items);
 
     budget.take(standard.intents.size())?;
@@ -243,7 +244,7 @@ fn standard_transaction(
     identifiers: Vec<TransactionIdentifier>,
     standard: &Standard,
     limits: Limits,
-) -> Result<Transaction, String> {
+) -> Result<Transaction, ReadError> {
     let mut ttl: Option<u64> = None;
     let mut read_intents = vec![];
     let mut actions = Actions::new(limits);
@@ -395,14 +396,16 @@ fn hash_intent(
     segment: u16,
     bytes_left: &mut usize,
     max_bytes: usize,
-) -> Result<[u8; 32], String> {
+) -> Result<[u8; 32], ReadError> {
     let mut writer = BoundedWriter::new(PersistentHashWriter::new(), bytes_left);
 
     write_intent_hash_data(erased, segment, &mut writer).map_err(|error| {
         if writer.exceeded {
-            format!("its intents take more than {max_bytes} bytes to hash")
+            ReadError::LimitExceeded(format!(
+                "its intents take more than {max_bytes} bytes to hash"
+            ))
         } else {
-            error.to_string()
+            ReadError::Malformed(error.to_string())
         }
     })?;
 
@@ -552,7 +555,7 @@ impl Actions {
         &mut self,
         segment: u16,
         action: &LedgerAction<ProofMarker, DefaultDB>,
-    ) -> Result<(), String> {
+    ) -> Result<(), ReadError> {
         let action = match action {
             LedgerAction::Call(call) => {
                 let entry_point = self.take_entry_point_name(call.entry_point.as_ref())?;
@@ -614,15 +617,15 @@ impl Actions {
 
     /// Deducts `name.len()` from the entry-point name byte budget and converts
     /// `name` into a string when it is valid UTF-8 without control characters.
-    fn take_entry_point_name(&mut self, name: &[u8]) -> Result<Option<String>, String> {
+    fn take_entry_point_name(&mut self, name: &[u8]) -> Result<Option<String>, ReadError> {
         self.name_bytes_left = self
             .name_bytes_left
             .checked_sub(name.len())
             .ok_or_else(|| {
-                format!(
+                ReadError::LimitExceeded(format!(
                     "its entry point names take more than {} bytes",
                     self.max_name_bytes
-                )
+                ))
             })?;
 
         Ok(entry_point_name(name))
@@ -632,7 +635,7 @@ impl Actions {
     fn maintenance_update(
         &mut self,
         update: &LedgerMaintenanceUpdate<DefaultDB>,
-    ) -> Result<MaintenanceUpdate, String> {
+    ) -> Result<MaintenanceUpdate, ReadError> {
         let mut replaces_authority = false;
         let mut verifier_keys_inserted = vec![];
         let mut verifier_keys_removed = vec![];
@@ -662,17 +665,17 @@ impl Actions {
     /// Computes the deployed contract's address the same way the upstream
     /// ledger does (SHA-256 of the full tagged serialization of `deploy`),
     /// bounded by `hash_bytes_left`.
-    fn address(&mut self, deploy: &ContractDeploy<DefaultDB>) -> Result<[u8; 32], String> {
+    fn address(&mut self, deploy: &ContractDeploy<DefaultDB>) -> Result<[u8; 32], ReadError> {
         let mut writer = BoundedWriter::new(PersistentHashWriter::new(), &mut self.hash_bytes_left);
 
         tagged_serialize(deploy, &mut writer).map_err(|error| {
             if writer.exceeded {
-                format!(
+                ReadError::LimitExceeded(format!(
                     "its deployments take more than {} bytes to hash",
                     self.max_hashed_bytes
-                )
+                ))
             } else {
-                error.to_string()
+                ReadError::Malformed(error.to_string())
             }
         })?;
 
@@ -682,17 +685,17 @@ impl Actions {
     /// Serializes `deploy.initial_state` in the ledger's canonical tagged
     /// format, bounded by its own `state_bytes_left` budget so the deployment's
     /// state is not counted twice against `max_hashed_bytes`.
-    fn initial_state(&mut self, deploy: &ContractDeploy<DefaultDB>) -> Result<Vec<u8>, String> {
+    fn initial_state(&mut self, deploy: &ContractDeploy<DefaultDB>) -> Result<Vec<u8>, ReadError> {
         let mut writer = BoundedWriter::new(Vec::new(), &mut self.state_bytes_left);
 
         tagged_serialize(&deploy.initial_state, &mut writer).map_err(|error| {
             if writer.exceeded {
-                format!(
+                ReadError::LimitExceeded(format!(
                     "its deployments' initial states take more than {} bytes to serialize",
                     self.max_hashed_bytes
-                )
+                ))
             } else {
-                error.to_string()
+                ReadError::Malformed(error.to_string())
             }
         })?;
 
@@ -887,5 +890,35 @@ impl<W: io::Write> io::Write for BoundedWriter<'_, W> {
 
     fn flush(&mut self) -> io::Result<()> {
         self.inner.flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use midnight_base_crypto::hash::HashOutput;
+
+    use super::*;
+    use crate::contained::ReadError;
+
+    #[test]
+    fn initial_state_byte_limit_returns_limit_exceeded() {
+        let deploy = ContractDeploy::<DefaultDB> {
+            initial_state: super::super::onchain_runtime::state::ContractState::default(),
+            nonce: HashOutput([0u8; 32]),
+        };
+        let mut actions = Actions::new(Limits {
+            max_hashed_bytes: 1,
+            ..Limits::default()
+        });
+
+        let err = actions.initial_state(&deploy).unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                ReadError::LimitExceeded(reason)
+                    if reason.contains("initial states take more than 1 bytes to serialize")
+            ),
+            "{err:?}"
+        );
     }
 }

@@ -4,6 +4,8 @@ use std::fmt::{self, Write as _};
 
 use midnight_serialize::{Deserializable, Serializable, Tagged, tagged_serialize};
 
+use crate::contained::ReadError;
+
 #[cfg(feature = "ledger-8")]
 pub(crate) mod v8;
 
@@ -11,11 +13,11 @@ pub(crate) mod v8;
 pub(crate) mod v9;
 
 /// Checks that a list inside a system transaction stays within `max_items`.
-fn check_list_limit(count: usize, max_items: usize) -> Result<(), String> {
+fn check_list_limit(count: usize, max_items: usize) -> Result<(), ReadError> {
     if count > max_items {
-        return Err(format!(
+        return Err(ReadError::LimitExceeded(format!(
             "it holds {count} items, more than the {max_items} item limit"
-        ));
+        )));
     }
     Ok(())
 }
@@ -42,7 +44,7 @@ fn check_list_limit(count: usize, max_items: usize) -> Result<(), String> {
 /// `DistributeReserve`, `UnlockToTreasury`, `UnlockToReserve`) carry no dynamic
 /// lists. If the body is truncated or has a non-canonical prefix, this check
 /// returns `Ok(())` so upstream `decode` produces its normal malformed error.
-fn check_list_lengths_before_decode(bytes: &[u8], max_items: usize) -> Result<(), String> {
+fn check_list_lengths_before_decode(bytes: &[u8], max_items: usize) -> Result<(), ReadError> {
     let (_, mut body) =
         crate::tags::split_tag_and_body(bytes).ok_or("the bytes do not start with a tag")?;
 

@@ -53,7 +53,7 @@ fn decode_inner<T: Send>(
     bytes: &[u8],
     max_size: usize,
     expected: PayloadKind,
-    decode: impl FnOnce(&[u8]) -> Result<T, String> + Send,
+    decode: impl FnOnce(&[u8]) -> Result<T, contained::ReadError> + Send,
 ) -> Result<T, Error> {
     tags::check_header(bytes, max_size, tags::ExpectedPayload::Exact(expected))?;
     contained::run_contained(contained::READER_STACK, || decode(bytes))
@@ -110,6 +110,8 @@ pub mod v8 {
     /// - [`Error::TooLarge`] if `bytes` exceeds [`DEFAULT_MAX_TRANSACTION_SIZE`].
     /// - [`Error::NotTagged`] if `bytes` has no valid `midnight:<tag>:` prefix.
     /// - [`Error::UnsupportedVersion`] if the tag is not known to this crate.
+    /// - [`Error::LimitExceeded`] if the Ledger 8 storage node graph exceeds
+    ///   [`crate::DEFAULT_MAX_WRITTEN_OUT_NODES`] written-out nodes.
     /// - [`Error::Malformed`] if the tag belongs to another ledger version or
     ///   a system transaction (naming the tag given), or if deserialization
     ///   fails.

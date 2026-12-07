@@ -15,6 +15,7 @@ use super::ledger::structure::{
     SystemTransaction as LedgerSystemTransaction,
 };
 use super::{LEDGER_VERSION, map_version_specific};
+use crate::contained::ReadError;
 use crate::read_system::{
     check_list_lengths_before_decode, check_list_limit, serialize_parameters, variant_name,
 };
@@ -27,13 +28,13 @@ use crate::{
 /// Deserializes a system transaction of this ledger version (including its
 /// tag) into the upstream ledger's own type without applying Read's item
 /// limits.
-pub(crate) fn decode(mut bytes: &[u8]) -> Result<LedgerSystemTransaction, String> {
-    tagged_deserialize(&mut bytes).map_err(|error| error.to_string())
+pub(crate) fn decode(mut bytes: &[u8]) -> Result<LedgerSystemTransaction, ReadError> {
+    tagged_deserialize(&mut bytes).map_err(|error| ReadError::Malformed(error.to_string()))
 }
 
 /// Reads a system transaction of this ledger version (including its tag)
 /// within `limits`.
-pub(crate) fn read(bytes: &[u8], limits: Limits) -> Result<SystemTransaction, String> {
+pub(crate) fn read(bytes: &[u8], limits: Limits) -> Result<SystemTransaction, ReadError> {
     check_list_lengths_before_decode(bytes, limits.max_items)?;
     let tx = decode(bytes)?;
     within_budget(&tx, limits.max_items)?;
@@ -87,7 +88,7 @@ pub(crate) fn read(bytes: &[u8], limits: Limits) -> Result<SystemTransaction, St
     })
 }
 
-fn within_budget(tx: &LedgerSystemTransaction, max_items: usize) -> Result<(), String> {
+fn within_budget(tx: &LedgerSystemTransaction, max_items: usize) -> Result<(), ReadError> {
     match tx {
         LedgerSystemTransaction::DistributeNight(_, outputs)
         | LedgerSystemTransaction::PayFromTreasuryUnshielded { outputs, .. } => {

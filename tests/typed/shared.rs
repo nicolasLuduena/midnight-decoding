@@ -263,9 +263,10 @@ fn read_item_limits_do_not_apply_to_typed_decode() {
     // Read refuses it for exceeding DEFAULT_MAX_ITEMS.
     let read_err = read_transaction(&bytes).unwrap_err();
     assert!(
-        matches!(&read_err, Error::Malformed(reason) if reason.contains("more than")),
+        matches!(&read_err, Error::LimitExceeded(reason) if reason.contains("more than")),
         "{read_err:?}"
     );
+    assert!(!read_err.is_retryable());
 
     // Typed decode returns the upstream transaction; walking it is the
     // caller's responsibility.

@@ -331,9 +331,10 @@ fn lists_inside_a_system_transaction_are_bounded_by_custom_max_items() {
         )
         .unwrap_err();
         assert!(
-            matches!(&refused, Error::Malformed(reason) if reason.contains("more than the 2 item limit")),
+            matches!(&refused, Error::LimitExceeded(reason) if reason.contains("more than the 2 item limit")),
             "{label}: {refused:?}"
         );
+        assert!(!refused.is_retryable());
         assert_no_tool_name(&refused);
 
         let accepted = read_system_transaction_with_limits(
@@ -362,10 +363,11 @@ fn default_max_items_refuses_system_transaction_with_too_many_outputs() {
     assert!(
         matches!(
             &err,
-            Error::Malformed(reason) if reason.contains(&DEFAULT_MAX_ITEMS.to_string())
+            Error::LimitExceeded(reason) if reason.contains(&DEFAULT_MAX_ITEMS.to_string())
         ),
         "{err:?}"
     );
+    assert!(!err.is_retryable());
     assert_no_tool_name(&err);
 }
 
@@ -412,11 +414,13 @@ fn truncated_trailing_garbage_and_huge_length_prefix_are_malformed() {
     assert!(matches!(err, Error::Malformed(_)), "{err:?}");
     assert_no_tool_name(&err);
 
-    // Huge Vec length prefix right after DistributeNight(Reward, ...).
+    // Huge Vec length prefix right after DistributeNight(Reward, ...):
+    // caught by the pre-decode item limit check.
     let mut huge_len = format!("midnight:{SYS_TAG}:").into_bytes();
     huge_len.extend([0x01, 0x00, 0xfe, 0xff, 0xff, 0xff]);
     let err = read_system_transaction(&huge_len).unwrap_err();
-    assert!(matches!(err, Error::Malformed(_)), "{err:?}");
+    assert!(matches!(err, Error::LimitExceeded(_)), "{err:?}");
+    assert!(!err.is_retryable());
     assert_no_tool_name(&err);
 }
 
@@ -445,12 +449,13 @@ fn huge_length_prefix_is_refused_by_item_limit_before_decoding_elements() {
         assert!(
             matches!(
                 &err,
-                Error::Malformed(reason)
+                Error::LimitExceeded(reason)
                     if reason.contains(&u32::MAX.to_string())
                         && reason.contains(&format!("more than the {DEFAULT_MAX_ITEMS} item limit"))
             ),
             "{label}: {err:?}"
         );
+        assert!(!err.is_retryable());
         assert_no_tool_name(&err);
     }
 }
@@ -480,10 +485,11 @@ fn large_distribute_night_with_tight_max_items_is_refused_before_walking_element
     assert!(
         matches!(
             &err,
-            Error::Malformed(reason) if reason.contains("50000 items, more than the 10 item limit")
+            Error::LimitExceeded(reason) if reason.contains("50000 items, more than the 10 item limit")
         ),
         "{err:?}"
     );
+    assert!(!err.is_retryable());
     assert!(took < std::time::Duration::from_secs(1), "took {took:?}");
     assert_no_tool_name(&err);
 
@@ -494,10 +500,11 @@ fn large_distribute_night_with_tight_max_items_is_refused_before_walking_element
     assert!(
         matches!(
             &err,
-            Error::Malformed(reason) if reason.contains("50000 items, more than the 10 item limit")
+            Error::LimitExceeded(reason) if reason.contains("50000 items, more than the 10 item limit")
         ),
         "{err:?}"
     );
+    assert!(!err.is_retryable());
     assert_no_tool_name(&err);
 }
 
