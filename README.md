@@ -14,20 +14,24 @@ A standalone Rust library crate for inspecting and decoding Midnight transaction
 `inspect` reads the `midnight:<tag>:` prefix from raw serialized bytes, identifies whether the payload is a transaction or a system transaction and which ledger version wrote it, and computes the SHA-256 hash of the bytes as given. It builds with no upstream Midnight ledger crates.
 
 ```rust
-use midnight_decoding::{LedgerVersion, PayloadKind, inspect};
+use midnight_decoding::{Error, LedgerVersion, PayloadKind, inspect};
 
-let bytes = b"midnight:transaction[v12](signature[v2],proof,pedersen-schnorr[v1]):...";
-let info = inspect(bytes)?;
+fn main() -> Result<(), Error> {
+    let bytes = b"midnight:transaction[v12](signature[v2],proof,pedersen-schnorr[v1]):...";
+    let info = inspect(bytes)?;
 
-println!("tag: {}", info.tag);
-println!("hash: {:02x?}", info.hash);
+    println!("tag: {}", info.tag);
+    println!("hash: {:02x?}", info.hash);
 
-match info.kind {
-    PayloadKind::Transaction(LedgerVersion::V8) => println!("Ledger 8 transaction"),
-    PayloadKind::Transaction(LedgerVersion::V9) => println!("Ledger 9 transaction"),
-    PayloadKind::SystemTransaction(version) => println!("{version} system transaction"),
-    PayloadKind::Unknown => println!("unknown Midnight tag: {}", info.tag),
-    _ => {}
+    match info.kind {
+        PayloadKind::Transaction(LedgerVersion::V8) => println!("Ledger 8 transaction"),
+        PayloadKind::Transaction(LedgerVersion::V9) => println!("Ledger 9 transaction"),
+        PayloadKind::SystemTransaction(version) => println!("{version} system transaction"),
+        PayloadKind::Unknown => println!("unknown Midnight tag: {}", info.tag),
+        _ => {}
+    }
+
+    Ok(())
 }
 ```
 
@@ -48,36 +52,49 @@ Note that `info.hash` is the SHA-256 of the input bytes as given. For canonical 
 Decoding runs on a dedicated thread with a 64 MiB stack and enforces limits on input size, storage node counts, item counts, deployment hashing and initial-state serialization, intent hashing, Ledger 8 written-out storage nodes, transcript operations, and logged bytes. Exceeding the size limit returns `Error::TooLarge`, exceeding a structural or resource limit returns `Error::LimitExceeded` (distinct from `Error::Malformed` for corrupt bytes), and exceeding event limits returns the transaction with `ContractEvents::Refused`. Catching upstream panics as `Error::LedgerFailed` requires stack unwinding, so a binary built with `panic = "abort"` exits on an upstream panic instead. Use `read_transaction_with_limits` to pass custom `Limits`.
 
 ```rust
-use midnight_decoding::{ContractEvents, Limits, read_transaction, read_transaction_with_limits};
-
-let tx = read_transaction(bytes)?;
-println!("ledger: {}", tx.ledger_version);
-println!("hash: {:02x?}", tx.hash);
-println!("intents: {}, identifiers: {}", tx.intents.len(), tx.identifiers.len());
-println!("contract actions: {}", tx.contract_actions.len());
-println!(
-    "Dust spends: {}, fee offered: {}",
-    tx.dust_actions.spend_count(),
-    tx.dust_actions.fee_offered_by_spends
-);
-
-match &tx.contract_events {
-    ContractEvents::Read(events) => {
-        for event in events {
-            println!("event type={} name={:?}", event.event_type.name(), event.name());
-        }
-    }
-    ContractEvents::Untyped => println!("contract logs are untyped in {}", tx.ledger_version),
-    ContractEvents::Refused(reason) => println!("contract events not read: {reason}"),
-}
-
-// Or supply tighter limits for an untrusted public endpoint:
-let strict = Limits {
-    max_transaction_size: 1 << 20,
-    max_items: 1_000,
-    ..Limits::default()
+use midnight_decoding::{
+    ContractEvents, Error, Limits, read_transaction, read_transaction_with_limits,
 };
-let tx = read_transaction_with_limits(bytes, strict)?;
+
+fn show_transaction(bytes: &[u8]) -> Result<(), Error> {
+    let tx = read_transaction(bytes)?;
+    println!("ledger: {}", tx.ledger_version);
+    println!("hash: {:02x?}", tx.hash);
+    println!(
+        "intents: {}, identifiers: {}",
+        tx.intents.len(),
+        tx.identifiers.len()
+    );
+    println!("contract actions: {}", tx.contract_actions.len());
+    println!(
+        "Dust spends: {}, fee offered: {}",
+        tx.dust_actions.spend_count(),
+        tx.dust_actions.fee_offered_by_spends
+    );
+
+    match &tx.contract_events {
+        ContractEvents::Read(events) => {
+            for event in events {
+                println!(
+                    "event type={} name={:?}",
+                    event.event_type.name(),
+                    event.name()
+                );
+            }
+        }
+        ContractEvents::Untyped => println!("contract logs are untyped in {}", tx.ledger_version),
+        ContractEvents::Refused(reason) => println!("contract events not read: {reason}"),
+        _ => {}
+    }
+
+    // Or supply tighter limits for an untrusted public endpoint:
+    let mut strict = Limits::default();
+    strict.max_transaction_size = 1 << 20;
+    strict.max_items = 1_000;
+    let _tx = read_transaction_with_limits(bytes, strict)?;
+
+    Ok(())
+}
 ```
 
 ### System transactions
@@ -85,40 +102,65 @@ let tx = read_transaction_with_limits(bytes, strict)?;
 `read_system_transaction` and `read_system_transaction_with_limits` read chain-generated system transactions of any compiled-in ledger version into one version-neutral `SystemTransaction` (hash as computed by the ledger, ledger version, and `SystemTransactionKind`), using the same errors, size limit, item limit on lists, and 64 MiB reader thread containment.
 
 ```rust
-use midnight_decoding::{SystemTransactionKind, read_system_transaction};
+use midnight_decoding::{Error, SystemTransactionKind, read_system_transaction};
 
-let tx = read_system_transaction(bytes)?;
-println!("ledger: {}, hash: {:02x?}", tx.ledger_version, tx.hash);
+fn show_system_transaction(bytes: &[u8]) -> Result<(), Error> {
+    let tx = read_system_transaction(bytes)?;
+    println!("ledger: {}, hash: {:02x?}", tx.ledger_version, tx.hash);
 
-match &tx.kind {
-    SystemTransactionKind::OverwriteParameters { parameters } => {
-        println!("updated ledger parameters ({} bytes)", parameters.len());
+    match &tx.kind {
+        SystemTransactionKind::OverwriteParameters { parameters } => {
+            println!("updated ledger parameters ({} bytes)", parameters.len());
+        }
+        SystemTransactionKind::DistributeNight {
+            claim_kind,
+            outputs,
+        } => {
+            println!(
+                "distributed Night ({claim_kind:?}) to {} outputs",
+                outputs.len()
+            );
+        }
+        SystemTransactionKind::PayBlockRewardsToTreasury { amount } => {
+            println!("paid {amount} Night in block rewards to treasury");
+        }
+        SystemTransactionKind::PayFromTreasuryShielded {
+            token_type,
+            outputs,
+            ..
+        } => {
+            println!(
+                "paid token {:02x?} to {} shielded outputs",
+                token_type,
+                outputs.len()
+            );
+        }
+        SystemTransactionKind::PayFromTreasuryUnshielded {
+            token_type,
+            outputs,
+        } => {
+            println!(
+                "paid token {:02x?} to {} unshielded outputs",
+                token_type,
+                outputs.len()
+            );
+        }
+        SystemTransactionKind::DistributeReserve { amount } => {
+            println!("distributed {amount} Night from reserve");
+        }
+        SystemTransactionKind::CNightGeneratesDustUpdate { events } => {
+            println!("recorded {} cNight Dust generation events", events.len());
+        }
+        SystemTransactionKind::UnlockToTreasury { amount } => {
+            println!("unlocked {amount} Night to treasury");
+        }
+        SystemTransactionKind::UnlockToReserve { amount } => {
+            println!("unlocked {amount} Night to reserve");
+        }
+        other => println!("system transaction kind: {}", other.name()),
     }
-    SystemTransactionKind::DistributeNight { claim_kind, outputs } => {
-        println!("distributed Night ({claim_kind:?}) to {} outputs", outputs.len());
-    }
-    SystemTransactionKind::PayBlockRewardsToTreasury { amount } => {
-        println!("paid {amount} Night in block rewards to treasury");
-    }
-    SystemTransactionKind::PayFromTreasuryShielded { token_type, outputs, .. } => {
-        println!("paid token {:02x?} to {} shielded outputs", token_type, outputs.len());
-    }
-    SystemTransactionKind::PayFromTreasuryUnshielded { token_type, outputs } => {
-        println!("paid token {:02x?} to {} unshielded outputs", token_type, outputs.len());
-    }
-    SystemTransactionKind::DistributeReserve { amount } => {
-        println!("distributed {amount} Night from reserve");
-    }
-    SystemTransactionKind::CNightGeneratesDustUpdate { events } => {
-        println!("recorded {} cNight Dust generation events", events.len());
-    }
-    SystemTransactionKind::UnlockToTreasury { amount } => {
-        println!("unlocked {amount} Night to treasury");
-    }
-    SystemTransactionKind::UnlockToReserve { amount } => {
-        println!("unlocked {amount} Night to reserve");
-    }
-    other => println!("system transaction kind: {}", other.name()),
+
+    Ok(())
 }
 ```
 
@@ -132,21 +174,29 @@ Both matching methods dispatch to the upstream crates of `tx.ledger_version` and
 - `ViewingKey::match_transaction(&tx)` decrypts without a coin public key. The returned `value`, `token_type`, and `nonce` are what the sender encrypted and are not checked against the coin on chain: a sender can encrypt a fake value for a real output. Use `match_transaction` only to decide whether a transaction is relevant when you hold only a viewing key, and use `match_transaction_for_owner` (or the wallet) before crediting any balance.
 
 ```rust
-use midnight_decoding::{ShieldedCoinKind, ViewingKey, read_transaction};
+use midnight_decoding::{Error, ShieldedCoinKind, ViewingKey, read_transaction};
 
-let key = ViewingKey::from_bytes(key_bytes)?;
-let tx = read_transaction(bytes)?;
+fn scan_shielded(
+    bytes: &[u8],
+    key_bytes: [u8; 32],
+    coin_public_key: [u8; 32],
+) -> Result<(), Error> {
+    let key = ViewingKey::from_bytes(key_bytes)?;
+    let tx = read_transaction(bytes)?;
 
-for coin in key.match_transaction_for_owner(&tx, coin_public_key)? {
-    let offer = &tx.shielded_offers[coin.offer];
-    let label = match coin.kind {
-        ShieldedCoinKind::Output => "output",
-        ShieldedCoinKind::Transient => "transient",
-    };
-    println!(
-        "segment {} ({:?}) {label}[{}]: value={} token={:02x?} nonce={:02x?}",
-        offer.segment, offer.part, coin.position, coin.value, coin.token_type, coin.nonce,
-    );
+    for coin in key.match_transaction_for_owner(&tx, coin_public_key)? {
+        let offer = &tx.shielded_offers[coin.offer];
+        let label = match coin.kind {
+            ShieldedCoinKind::Output => "output",
+            ShieldedCoinKind::Transient => "transient",
+        };
+        println!(
+            "segment {} ({:?}) {label}[{}]: value={} token={:02x?} nonce={:02x?}",
+            offer.segment, offer.part, coin.position, coin.value, coin.token_type, coin.nonce,
+        );
+    }
+
+    Ok(())
 }
 ```
 
@@ -161,21 +211,25 @@ When a tool needs capabilities the neutral model leaves out (such as applying tr
 ```rust
 use midnight_decoding::typed::midnight_base_crypto::hash::HashOutput;
 use midnight_decoding::typed::{v8, v9};
-use midnight_decoding::{LedgerVersion, PayloadKind, inspect};
+use midnight_decoding::{Error, LedgerVersion, PayloadKind, inspect};
 
-let info = inspect(bytes)?;
-let hash: HashOutput = match info.kind {
-    PayloadKind::Transaction(LedgerVersion::V8) => {
-        let tx: v8::Transaction = v8::decode_transaction(bytes)?;
-        tx.transaction_hash().0
-    }
-    PayloadKind::Transaction(LedgerVersion::V9) => {
-        let tx: v9::Transaction = v9::decode_transaction(bytes)?;
-        tx.transaction_hash().0
-    }
-    other => panic!("unexpected payload kind: {other:?}"),
-};
-println!("upstream hash: {:02x?}", hash.0);
+fn upstream_hash(bytes: &[u8]) -> Result<(), Error> {
+    let info = inspect(bytes)?;
+    let hash: HashOutput = match info.kind {
+        PayloadKind::Transaction(LedgerVersion::V8) => {
+            let tx: v8::Transaction = v8::decode_transaction(bytes)?;
+            tx.transaction_hash().0
+        }
+        PayloadKind::Transaction(LedgerVersion::V9) => {
+            let tx: v9::Transaction = v9::decode_transaction(bytes)?;
+            tx.transaction_hash().0
+        }
+        other => panic!("unexpected payload kind: {other:?}"),
+    };
+    println!("upstream hash: {:02x?}", hash.0);
+
+    Ok(())
+}
 ```
 
 ## Supported ledger versions
