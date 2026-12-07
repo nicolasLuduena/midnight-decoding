@@ -1,10 +1,29 @@
 //! Integration tests against real Midnight network transactions and system
 //! transactions covering shapes beyond single-Dust-spend guaranteed calls.
 
+mod common;
+
+use common::unhex;
 use midnight_decoding::{LedgerVersion, PayloadKind, inspect};
 
-fn unhex(text: &str) -> Vec<u8> {
-    hex::decode(text.trim()).unwrap()
+/// Reads a real user transaction and checks its hash against `inspect`, the
+/// hash recorded for the fixture, and the upstream typed decoder.
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+fn read_checked(
+    raw_hex: &str,
+    expected_hash: &str,
+    version: LedgerVersion,
+    typed_hash: fn(&[u8]) -> [u8; 32],
+) -> midnight_decoding::Transaction {
+    let bytes = unhex(raw_hex);
+    let tx = midnight_decoding::read_transaction(&bytes).unwrap();
+
+    assert_eq!(tx.hash, inspect(&bytes).unwrap().hash);
+    assert_eq!(hex::encode(tx.hash), expected_hash);
+    assert_eq!(tx.ledger_version, version);
+    assert_eq!(typed_hash(&bytes), tx.hash);
+
+    tx
 }
 
 #[test]
@@ -70,26 +89,47 @@ mod ledger_8 {
     use midnight_decoding::typed::v8;
     use midnight_decoding::{
         ActionKind, CNightGeneratesDustActionType, ClaimKind, ContractEvents, LedgerVersion, Part,
-        SystemTransactionKind, TransactionIdentifier, TransactionKind, inspect,
-        read_system_transaction, read_transaction,
+        SystemTransaction, SystemTransactionKind, Transaction, TransactionIdentifier,
+        TransactionKind, inspect, read_system_transaction,
     };
 
     use super::unhex;
 
-    #[test]
-    fn real_devnet_distribute_reserve_system_transaction_reads_and_decodes() {
-        let bytes = unhex(include_str!(
-            "fixtures/devnet_system_distribute_reserve_ledger_8.hex"
-        ));
-        let info = inspect(&bytes).unwrap();
+    fn read_tx(raw_hex: &str, expected_hash: &str) -> Transaction {
+        super::read_checked(raw_hex, expected_hash, LedgerVersion::V8, |bytes| {
+            v8::decode_transaction(bytes)
+                .unwrap()
+                .transaction_hash()
+                .0
+                .0
+        })
+    }
+
+    /// Reads a real system transaction through Read and typed decode and
+    /// checks both hashes against `inspect` and the fixture's recorded hash.
+    fn read_system_checked(
+        raw_hex: &str,
+        expected_hash: &str,
+    ) -> (SystemTransaction, v8::SystemTransaction) {
+        let bytes = unhex(raw_hex);
         let stx = read_system_transaction(&bytes).unwrap();
 
-        assert_eq!(stx.hash, info.hash);
-        assert_eq!(
-            hex::encode(stx.hash),
-            "c17745ff792c0645d8ce1b3a2e12db032c8c59c94f85efad1f0422943eb2114b"
-        );
+        assert_eq!(stx.hash, inspect(&bytes).unwrap().hash);
+        assert_eq!(hex::encode(stx.hash), expected_hash);
         assert_eq!(stx.ledger_version, LedgerVersion::V8);
+
+        let typed = v8::decode_system_transaction(&bytes).unwrap();
+        assert_eq!(typed.transaction_hash().0.0, stx.hash);
+
+        (stx, typed)
+    }
+
+    #[test]
+    fn real_devnet_distribute_reserve_system_transaction_reads_and_decodes() {
+        let (stx, typed) = read_system_checked(
+            include_str!("fixtures/devnet_system_distribute_reserve_ledger_8.hex"),
+            "c17745ff792c0645d8ce1b3a2e12db032c8c59c94f85efad1f0422943eb2114b",
+        );
         assert_eq!(
             stx.kind,
             SystemTransactionKind::DistributeReserve {
@@ -97,8 +137,6 @@ mod ledger_8 {
             }
         );
 
-        let typed = v8::decode_system_transaction(&bytes).unwrap();
-        assert_eq!(typed.transaction_hash().0.0, stx.hash);
         assert!(matches!(
             typed,
             v8::midnight_ledger::structure::SystemTransaction::DistributeReserve(
@@ -109,18 +147,10 @@ mod ledger_8 {
 
     #[test]
     fn real_devnet_distribute_night_system_transaction_reads_and_decodes() {
-        let bytes = unhex(include_str!(
-            "fixtures/devnet_system_distribute_night_ledger_8.hex"
-        ));
-        let info = inspect(&bytes).unwrap();
-        let stx = read_system_transaction(&bytes).unwrap();
-
-        assert_eq!(stx.hash, info.hash);
-        assert_eq!(
-            hex::encode(stx.hash),
-            "8e5bb10c4c0f04a4f4fc6c0195ed4d899239946ed31f960a9a5055b031776c0e"
+        let (stx, typed) = read_system_checked(
+            include_str!("fixtures/devnet_system_distribute_night_ledger_8.hex"),
+            "8e5bb10c4c0f04a4f4fc6c0195ed4d899239946ed31f960a9a5055b031776c0e",
         );
-        assert_eq!(stx.ledger_version, LedgerVersion::V8);
 
         let SystemTransactionKind::DistributeNight {
             claim_kind,
@@ -154,8 +184,6 @@ mod ledger_8 {
             "8af7c70013deacc16251fe86f8bff76dec392160feba5dd343f3c0a5297c3fea"
         );
 
-        let typed = v8::decode_system_transaction(&bytes).unwrap();
-        assert_eq!(typed.transaction_hash().0.0, stx.hash);
         assert!(matches!(
             typed,
             v8::midnight_ledger::structure::SystemTransaction::DistributeNight(_, ref outs)
@@ -165,18 +193,10 @@ mod ledger_8 {
 
     #[test]
     fn real_devnet_overwrite_parameters_system_transaction_reads_and_decodes() {
-        let bytes = unhex(include_str!(
-            "fixtures/devnet_system_overwrite_parameters_ledger_8.hex"
-        ));
-        let info = inspect(&bytes).unwrap();
-        let stx = read_system_transaction(&bytes).unwrap();
-
-        assert_eq!(stx.hash, info.hash);
-        assert_eq!(
-            hex::encode(stx.hash),
-            "d38909e63c2a12ea9fbfcb012531abb09ff7cdeece616ff2bafd596f5dde7d4a"
+        let (stx, typed) = read_system_checked(
+            include_str!("fixtures/devnet_system_overwrite_parameters_ledger_8.hex"),
+            "d38909e63c2a12ea9fbfcb012531abb09ff7cdeece616ff2bafd596f5dde7d4a",
         );
-        assert_eq!(stx.ledger_version, LedgerVersion::V8);
 
         let SystemTransactionKind::OverwriteParameters { parameters } = &stx.kind else {
             panic!("expected OverwriteParameters, got {:?}", stx.kind);
@@ -184,8 +204,6 @@ mod ledger_8 {
         assert_eq!(parameters.len(), 724);
         assert!(parameters.starts_with(b"midnight:ledger-parameters[v5]:"));
 
-        let typed = v8::decode_system_transaction(&bytes).unwrap();
-        assert_eq!(typed.transaction_hash().0.0, stx.hash);
         assert!(matches!(
             typed,
             v8::midnight_ledger::structure::SystemTransaction::OverwriteParameters(_)
@@ -194,18 +212,10 @@ mod ledger_8 {
 
     #[test]
     fn real_devnet_cnight_generates_dust_update_system_transaction_reads_and_decodes() {
-        let bytes = unhex(include_str!(
-            "fixtures/devnet_system_cnight_dust_update_ledger_8.hex"
-        ));
-        let info = inspect(&bytes).unwrap();
-        let stx = read_system_transaction(&bytes).unwrap();
-
-        assert_eq!(stx.hash, info.hash);
-        assert_eq!(
-            hex::encode(stx.hash),
-            "9213014400b54606c5cf8d37ca0e0f58e64cf1b1d1044da074013dec6317815e"
+        let (stx, typed) = read_system_checked(
+            include_str!("fixtures/devnet_system_cnight_dust_update_ledger_8.hex"),
+            "9213014400b54606c5cf8d37ca0e0f58e64cf1b1d1044da074013dec6317815e",
         );
-        assert_eq!(stx.ledger_version, LedgerVersion::V8);
 
         let SystemTransactionKind::CNightGeneratesDustUpdate { events } = &stx.kind else {
             panic!("expected CNightGeneratesDustUpdate, got {:?}", stx.kind);
@@ -251,8 +261,6 @@ mod ledger_8 {
             "d3ca8d51321fdbf9b3d57d7cf2e2c78de2a06d0418e8a85128c9c9539215a7d0"
         );
 
-        let typed = v8::decode_system_transaction(&bytes).unwrap();
-        assert_eq!(typed.transaction_hash().0.0, stx.hash);
         assert!(matches!(
             typed,
             v8::midnight_ledger::structure::SystemTransaction::CNightGeneratesDustUpdate {
@@ -263,16 +271,10 @@ mod ledger_8 {
 
     #[test]
     fn real_devnet_claim_rewards_transaction_reads_its_claim_and_unique_identifier() {
-        let bytes = unhex(include_str!("fixtures/devnet_claim_rewards_ledger_8.hex"));
-        let info = inspect(&bytes).unwrap();
-        let tx = read_transaction(&bytes).unwrap();
-
-        assert_eq!(tx.hash, info.hash);
-        assert_eq!(
-            hex::encode(tx.hash),
-            "8421e23d1eeae7317cece707fceefa26ae384024758811d3fda1ee5f25a79968"
+        let tx = read_tx(
+            include_str!("fixtures/devnet_claim_rewards_ledger_8.hex"),
+            "8421e23d1eeae7317cece707fceefa26ae384024758811d3fda1ee5f25a79968",
         );
-        assert_eq!(tx.ledger_version, LedgerVersion::V8);
         assert_eq!(tx.ttl, None);
 
         let TransactionKind::ClaimRewards(claim) = &tx.kind else {
@@ -306,18 +308,10 @@ mod ledger_8 {
 
     #[test]
     fn real_devnet_unshielded_transfer_reads_inputs_outputs_and_dust_spend() {
-        let bytes = unhex(include_str!(
-            "fixtures/devnet_unshielded_transfer_ledger_8.hex"
-        ));
-        let info = inspect(&bytes).unwrap();
-        let tx = read_transaction(&bytes).unwrap();
-
-        assert_eq!(tx.hash, info.hash);
-        assert_eq!(
-            hex::encode(tx.hash),
-            "e0837efd92f9c3286278cad7222181835e63c736a0d7ac83d1b51b6ada82ed15"
+        let tx = read_tx(
+            include_str!("fixtures/devnet_unshielded_transfer_ledger_8.hex"),
+            "e0837efd92f9c3286278cad7222181835e63c736a0d7ac83d1b51b6ada82ed15",
         );
-        assert_eq!(tx.ledger_version, LedgerVersion::V8);
         assert_eq!(tx.kind, TransactionKind::Standard);
         assert_eq!(tx.ttl, Some(1_789_636_665));
         assert_eq!(tx.intents.len(), 2);
@@ -382,16 +376,10 @@ mod ledger_8 {
 
     #[test]
     fn real_preprod_shielded_offer_transaction_reads_inputs_outputs_and_ciphertexts() {
-        let bytes = unhex(include_str!("fixtures/preprod_shielded_offer_ledger_8.hex"));
-        let info = inspect(&bytes).unwrap();
-        let tx = read_transaction(&bytes).unwrap();
-
-        assert_eq!(tx.hash, info.hash);
-        assert_eq!(
-            hex::encode(tx.hash),
-            "6a1005eecf695a8f950e8f8e74de0c6336daf55448326bf0db0b3b55c089ad0b"
+        let tx = read_tx(
+            include_str!("fixtures/preprod_shielded_offer_ledger_8.hex"),
+            "6a1005eecf695a8f950e8f8e74de0c6336daf55448326bf0db0b3b55c089ad0b",
         );
-        assert_eq!(tx.ledger_version, LedgerVersion::V8);
         assert_eq!(tx.kind, TransactionKind::Standard);
         assert_eq!(tx.ttl, Some(1_775_081_620));
         assert_eq!(tx.identifiers.len(), 5);
@@ -442,18 +430,10 @@ mod ledger_8 {
 
     #[test]
     fn real_devnet_dust_registrations_transaction_reads_registrations_and_shielded_deltas() {
-        let bytes = unhex(include_str!(
-            "fixtures/devnet_dust_registrations_ledger_8.hex"
-        ));
-        let info = inspect(&bytes).unwrap();
-        let tx = read_transaction(&bytes).unwrap();
-
-        assert_eq!(tx.hash, info.hash);
-        assert_eq!(
-            hex::encode(tx.hash),
-            "e438e230f05c45fb510b9a84ebf5c1745c663ee764d4f6e2fbe1cf3b78dc3f81"
+        let tx = read_tx(
+            include_str!("fixtures/devnet_dust_registrations_ledger_8.hex"),
+            "e438e230f05c45fb510b9a84ebf5c1745c663ee764d4f6e2fbe1cf3b78dc3f81",
         );
-        assert_eq!(tx.ledger_version, LedgerVersion::V8);
         assert_eq!(tx.kind, TransactionKind::Standard);
         assert_eq!(tx.ttl, Some(1_754_395_200));
         assert_eq!(tx.intents.len(), 1);
@@ -510,26 +490,27 @@ mod ledger_8 {
 
 #[cfg(feature = "ledger-9")]
 mod ledger_9 {
+    use midnight_decoding::typed::v9;
     use midnight_decoding::{
-        ActionKind, ContractEvents, LedgerVersion, Part, TransactionKind, inspect, read_transaction,
+        ActionKind, ContractEvents, LedgerVersion, Part, Transaction, TransactionKind,
     };
 
-    use super::unhex;
+    fn read_tx(raw_hex: &str, expected_hash: &str) -> Transaction {
+        super::read_checked(raw_hex, expected_hash, LedgerVersion::V9, |bytes| {
+            v9::decode_transaction(bytes)
+                .unwrap()
+                .transaction_hash()
+                .0
+                .0
+        })
+    }
 
     #[test]
     fn real_preprod_fallible_call_and_multiple_dust_spends_reads_cleanly() {
-        let bytes = unhex(include_str!(
-            "fixtures/preprod_fallible_call_multi_dust_ledger_9.hex"
-        ));
-        let info = inspect(&bytes).unwrap();
-        let tx = read_transaction(&bytes).unwrap();
-
-        assert_eq!(tx.hash, info.hash);
-        assert_eq!(
-            hex::encode(tx.hash),
-            "94b0f3d178988a93f362a78b3556f45dedfabd53595ca1bb6ce143097f5d84a6"
+        let tx = read_tx(
+            include_str!("fixtures/preprod_fallible_call_multi_dust_ledger_9.hex"),
+            "94b0f3d178988a93f362a78b3556f45dedfabd53595ca1bb6ce143097f5d84a6",
         );
-        assert_eq!(tx.ledger_version, LedgerVersion::V9);
         assert_eq!(tx.kind, TransactionKind::Standard);
         assert_eq!(tx.ttl, Some(1_794_424_419));
         assert_eq!(tx.intents.len(), 2);
