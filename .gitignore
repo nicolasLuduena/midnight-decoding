@@ -1,3 +1,7 @@
 /target
 .evidence/
 .scratch/
+fuzz/target/
+fuzz/corpus/
+fuzz/artifacts/
+mutants.out*/

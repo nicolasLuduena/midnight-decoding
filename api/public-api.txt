@@ -1,0 +1,990 @@
+pub mod midnight_decoding
+pub mod midnight_decoding::typed
+pub use midnight_decoding::typed::midnight_base_crypto
+pub use midnight_decoding::typed::midnight_serialize
+pub use midnight_decoding::typed::midnight_storage_core
+pub mod midnight_decoding::typed::v8
+pub use midnight_decoding::typed::v8::midnight_coin_structure
+pub use midnight_decoding::typed::v8::midnight_ledger
+pub use midnight_decoding::typed::v8::midnight_onchain_runtime
+pub use midnight_decoding::typed::v8::midnight_onchain_state
+pub use midnight_decoding::typed::v8::midnight_onchain_vm
+pub use midnight_decoding::typed::v8::midnight_storage
+pub use midnight_decoding::typed::v8::midnight_transient_crypto
+pub use midnight_decoding::typed::v8::midnight_zswap
+pub fn midnight_decoding::typed::v8::decode_system_transaction(&[u8]) -> core::result::Result<midnight_decoding::typed::v8::SystemTransaction, midnight_decoding::Error>
+pub fn midnight_decoding::typed::v8::decode_system_transaction_with_max_size(&[u8], usize) -> core::result::Result<midnight_decoding::typed::v8::SystemTransaction, midnight_decoding::Error>
+pub fn midnight_decoding::typed::v8::decode_transaction(&[u8]) -> core::result::Result<midnight_decoding::typed::v8::Transaction, midnight_decoding::Error>
+pub fn midnight_decoding::typed::v8::decode_transaction_with_limits(&[u8], midnight_decoding::Limits) -> core::result::Result<midnight_decoding::typed::v8::Transaction, midnight_decoding::Error>
+pub fn midnight_decoding::typed::v8::decode_transaction_with_max_size(&[u8], usize) -> core::result::Result<midnight_decoding::typed::v8::Transaction, midnight_decoding::Error>
+pub type midnight_decoding::typed::v8::SystemTransaction = midnight_ledger::structure::SystemTransaction
+pub type midnight_decoding::typed::v8::Transaction = midnight_ledger::structure::Transaction<midnight_base_crypto::schnorr::Signature, midnight_ledger::structure::ProofMarker, midnight_transient_crypto::commitment::PureGeneratorPedersen, midnight_storage_core::DefaultDB>
+pub mod midnight_decoding::typed::v9
+pub use midnight_decoding::typed::v9::midnight_coin_structure
+pub use midnight_decoding::typed::v9::midnight_ledger
+pub use midnight_decoding::typed::v9::midnight_onchain_runtime
+pub use midnight_decoding::typed::v9::midnight_onchain_state
+pub use midnight_decoding::typed::v9::midnight_onchain_vm
+pub use midnight_decoding::typed::v9::midnight_storage
+pub use midnight_decoding::typed::v9::midnight_transient_crypto
+pub use midnight_decoding::typed::v9::midnight_zswap
+pub fn midnight_decoding::typed::v9::decode_system_transaction(&[u8]) -> core::result::Result<midnight_decoding::typed::v9::SystemTransaction, midnight_decoding::Error>
+pub fn midnight_decoding::typed::v9::decode_system_transaction_with_max_size(&[u8], usize) -> core::result::Result<midnight_decoding::typed::v9::SystemTransaction, midnight_decoding::Error>
+pub fn midnight_decoding::typed::v9::decode_transaction(&[u8]) -> core::result::Result<midnight_decoding::typed::v9::Transaction, midnight_decoding::Error>
+pub fn midnight_decoding::typed::v9::decode_transaction_with_limits(&[u8], midnight_decoding::Limits) -> core::result::Result<midnight_decoding::typed::v9::Transaction, midnight_decoding::Error>
+pub fn midnight_decoding::typed::v9::decode_transaction_with_max_size(&[u8], usize) -> core::result::Result<midnight_decoding::typed::v9::Transaction, midnight_decoding::Error>
+pub type midnight_decoding::typed::v9::SystemTransaction = midnight_ledger_v9::structure::SystemTransaction
+pub type midnight_decoding::typed::v9::Transaction = midnight_ledger_v9::structure::Transaction<midnight_ledger_v9::structure::Signature, midnight_ledger_v9::structure::ProofMarker, midnight_transient_crypto::commitment::PureGeneratorPedersen, midnight_storage_core::DefaultDB>
+#[non_exhaustive] pub enum midnight_decoding::ActionKind
+pub midnight_decoding::ActionKind::Call
+pub midnight_decoding::ActionKind::Deploy
+pub midnight_decoding::ActionKind::Maintain
+impl core::clone::Clone for midnight_decoding::ActionKind
+pub fn midnight_decoding::ActionKind::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::ActionKind
+impl core::cmp::PartialEq for midnight_decoding::ActionKind
+pub fn midnight_decoding::ActionKind::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::ActionKind
+pub fn midnight_decoding::ActionKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for midnight_decoding::ActionKind
+impl core::marker::StructuralPartialEq for midnight_decoding::ActionKind
+impl core::marker::Forget for midnight_decoding::ActionKind
+impl core::marker::Freeze for midnight_decoding::ActionKind
+impl core::marker::Move for midnight_decoding::ActionKind
+impl core::marker::Send for midnight_decoding::ActionKind
+impl core::marker::Sync for midnight_decoding::ActionKind
+impl core::marker::Unpin for midnight_decoding::ActionKind
+impl core::marker::UnsafeUnpin for midnight_decoding::ActionKind
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ActionKind
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ActionKind
+pub enum midnight_decoding::CNightGeneratesDustActionType
+pub midnight_decoding::CNightGeneratesDustActionType::Create
+pub midnight_decoding::CNightGeneratesDustActionType::Destroy
+impl core::clone::Clone for midnight_decoding::CNightGeneratesDustActionType
+pub fn midnight_decoding::CNightGeneratesDustActionType::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::CNightGeneratesDustActionType
+impl core::cmp::PartialEq for midnight_decoding::CNightGeneratesDustActionType
+pub fn midnight_decoding::CNightGeneratesDustActionType::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::CNightGeneratesDustActionType
+pub fn midnight_decoding::CNightGeneratesDustActionType::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for midnight_decoding::CNightGeneratesDustActionType
+pub fn midnight_decoding::CNightGeneratesDustActionType::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for midnight_decoding::CNightGeneratesDustActionType
+impl core::marker::StructuralPartialEq for midnight_decoding::CNightGeneratesDustActionType
+impl core::marker::Forget for midnight_decoding::CNightGeneratesDustActionType
+impl core::marker::Freeze for midnight_decoding::CNightGeneratesDustActionType
+impl core::marker::Move for midnight_decoding::CNightGeneratesDustActionType
+impl core::marker::Send for midnight_decoding::CNightGeneratesDustActionType
+impl core::marker::Sync for midnight_decoding::CNightGeneratesDustActionType
+impl core::marker::Unpin for midnight_decoding::CNightGeneratesDustActionType
+impl core::marker::UnsafeUnpin for midnight_decoding::CNightGeneratesDustActionType
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::CNightGeneratesDustActionType
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::CNightGeneratesDustActionType
+#[non_exhaustive] pub enum midnight_decoding::ClaimKind
+pub midnight_decoding::ClaimKind::CardanoBridge
+pub midnight_decoding::ClaimKind::Reward
+impl core::clone::Clone for midnight_decoding::ClaimKind
+pub fn midnight_decoding::ClaimKind::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::ClaimKind
+impl core::cmp::PartialEq for midnight_decoding::ClaimKind
+pub fn midnight_decoding::ClaimKind::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::ClaimKind
+pub fn midnight_decoding::ClaimKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for midnight_decoding::ClaimKind
+impl core::marker::StructuralPartialEq for midnight_decoding::ClaimKind
+impl core::marker::Forget for midnight_decoding::ClaimKind
+impl core::marker::Freeze for midnight_decoding::ClaimKind
+impl core::marker::Move for midnight_decoding::ClaimKind
+impl core::marker::Send for midnight_decoding::ClaimKind
+impl core::marker::Sync for midnight_decoding::ClaimKind
+impl core::marker::Unpin for midnight_decoding::ClaimKind
+impl core::marker::UnsafeUnpin for midnight_decoding::ClaimKind
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ClaimKind
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ClaimKind
+#[non_exhaustive] pub enum midnight_decoding::ContractEvents
+pub midnight_decoding::ContractEvents::Read(alloc::vec::Vec<midnight_decoding::ContractEvent>)
+pub midnight_decoding::ContractEvents::Refused(alloc::string::String)
+pub midnight_decoding::ContractEvents::Untyped
+impl midnight_decoding::ContractEvents
+pub fn midnight_decoding::ContractEvents::events(&self) -> &[midnight_decoding::ContractEvent]
+impl core::clone::Clone for midnight_decoding::ContractEvents
+pub fn midnight_decoding::ContractEvents::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::ContractEvents
+impl core::cmp::PartialEq for midnight_decoding::ContractEvents
+pub fn midnight_decoding::ContractEvents::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::ContractEvents
+pub fn midnight_decoding::ContractEvents::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::ContractEvents
+impl core::marker::Forget for midnight_decoding::ContractEvents
+impl core::marker::Freeze for midnight_decoding::ContractEvents
+impl core::marker::Move for midnight_decoding::ContractEvents
+impl core::marker::Send for midnight_decoding::ContractEvents
+impl core::marker::Sync for midnight_decoding::ContractEvents
+impl core::marker::Unpin for midnight_decoding::ContractEvents
+impl core::marker::UnsafeUnpin for midnight_decoding::ContractEvents
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ContractEvents
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ContractEvents
+#[non_exhaustive] pub enum midnight_decoding::Error
+pub midnight_decoding::Error::InvalidViewingKey
+pub midnight_decoding::Error::LedgerFailed(alloc::string::String)
+pub midnight_decoding::Error::LimitExceeded(alloc::string::String)
+pub midnight_decoding::Error::Malformed(alloc::string::String)
+pub midnight_decoding::Error::NotTagged
+pub midnight_decoding::Error::TooLarge
+pub midnight_decoding::Error::TooLarge::limit: usize
+pub midnight_decoding::Error::TooLarge::size: usize
+pub midnight_decoding::Error::Unavailable(alloc::string::String)
+pub midnight_decoding::Error::UnsupportedVersion(alloc::string::String)
+pub midnight_decoding::Error::VersionNotCompiledIn(midnight_decoding::LedgerVersion)
+impl midnight_decoding::Error
+pub const fn midnight_decoding::Error::is_retryable(&self) -> bool
+impl core::clone::Clone for midnight_decoding::Error
+pub fn midnight_decoding::Error::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::Error
+impl core::cmp::PartialEq for midnight_decoding::Error
+pub fn midnight_decoding::Error::eq(&self, &Self) -> bool
+impl core::error::Error for midnight_decoding::Error
+impl core::fmt::Debug for midnight_decoding::Error
+pub fn midnight_decoding::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for midnight_decoding::Error
+pub fn midnight_decoding::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::Error
+impl core::marker::Forget for midnight_decoding::Error
+impl core::marker::Freeze for midnight_decoding::Error
+impl core::marker::Move for midnight_decoding::Error
+impl core::marker::Send for midnight_decoding::Error
+impl core::marker::Sync for midnight_decoding::Error
+impl core::marker::Unpin for midnight_decoding::Error
+impl core::marker::UnsafeUnpin for midnight_decoding::Error
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::Error
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::Error
+#[non_exhaustive] pub enum midnight_decoding::EventType
+pub midnight_decoding::EventType::Misc
+pub midnight_decoding::EventType::Paused
+pub midnight_decoding::EventType::ShieldedBurn
+pub midnight_decoding::EventType::ShieldedMint
+pub midnight_decoding::EventType::ShieldedReceive
+pub midnight_decoding::EventType::ShieldedSpend
+pub midnight_decoding::EventType::Unpaused
+pub midnight_decoding::EventType::UnshieldedBurn
+pub midnight_decoding::EventType::UnshieldedMint
+pub midnight_decoding::EventType::UnshieldedReceive
+pub midnight_decoding::EventType::UnshieldedSpend
+impl midnight_decoding::EventType
+pub fn midnight_decoding::EventType::name(self) -> &'static str
+impl core::clone::Clone for midnight_decoding::EventType
+pub fn midnight_decoding::EventType::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::EventType
+impl core::cmp::PartialEq for midnight_decoding::EventType
+pub fn midnight_decoding::EventType::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::EventType
+pub fn midnight_decoding::EventType::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for midnight_decoding::EventType
+impl core::marker::StructuralPartialEq for midnight_decoding::EventType
+impl core::marker::Forget for midnight_decoding::EventType
+impl core::marker::Freeze for midnight_decoding::EventType
+impl core::marker::Move for midnight_decoding::EventType
+impl core::marker::Send for midnight_decoding::EventType
+impl core::marker::Sync for midnight_decoding::EventType
+impl core::marker::Unpin for midnight_decoding::EventType
+impl core::marker::UnsafeUnpin for midnight_decoding::EventType
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::EventType
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::EventType
+#[non_exhaustive] pub enum midnight_decoding::LedgerVersion
+pub midnight_decoding::LedgerVersion::V8
+pub midnight_decoding::LedgerVersion::V9
+impl midnight_decoding::LedgerVersion
+pub const fn midnight_decoding::LedgerVersion::as_u32(self) -> u32
+impl core::clone::Clone for midnight_decoding::LedgerVersion
+pub fn midnight_decoding::LedgerVersion::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::LedgerVersion
+impl core::cmp::Ord for midnight_decoding::LedgerVersion
+pub fn midnight_decoding::LedgerVersion::cmp(&self, &Self) -> core::cmp::Ordering
+impl core::cmp::PartialEq for midnight_decoding::LedgerVersion
+pub fn midnight_decoding::LedgerVersion::eq(&self, &Self) -> bool
+impl core::cmp::PartialOrd for midnight_decoding::LedgerVersion
+pub fn midnight_decoding::LedgerVersion::partial_cmp(&self, &Self) -> core::option::Option<core::cmp::Ordering>
+impl core::convert::From<midnight_decoding::LedgerVersion> for u32
+pub fn u32::from(midnight_decoding::LedgerVersion) -> Self
+impl core::fmt::Debug for midnight_decoding::LedgerVersion
+pub fn midnight_decoding::LedgerVersion::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for midnight_decoding::LedgerVersion
+pub fn midnight_decoding::LedgerVersion::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for midnight_decoding::LedgerVersion
+pub fn midnight_decoding::LedgerVersion::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for midnight_decoding::LedgerVersion
+impl core::marker::StructuralPartialEq for midnight_decoding::LedgerVersion
+impl core::marker::Forget for midnight_decoding::LedgerVersion
+impl core::marker::Freeze for midnight_decoding::LedgerVersion
+impl core::marker::Move for midnight_decoding::LedgerVersion
+impl core::marker::Send for midnight_decoding::LedgerVersion
+impl core::marker::Sync for midnight_decoding::LedgerVersion
+impl core::marker::Unpin for midnight_decoding::LedgerVersion
+impl core::marker::UnsafeUnpin for midnight_decoding::LedgerVersion
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::LedgerVersion
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::LedgerVersion
+#[non_exhaustive] pub enum midnight_decoding::MaintenanceChange
+pub midnight_decoding::MaintenanceChange::IrInsert
+pub midnight_decoding::MaintenanceChange::IrInsert::entry_point: core::option::Option<alloc::string::String>
+pub midnight_decoding::MaintenanceChange::IrRemove
+pub midnight_decoding::MaintenanceChange::IrRemove::entry_point: core::option::Option<alloc::string::String>
+pub midnight_decoding::MaintenanceChange::ReplaceAuthority
+pub midnight_decoding::MaintenanceChange::Unknown
+pub midnight_decoding::MaintenanceChange::VerifierKeyInsert
+pub midnight_decoding::MaintenanceChange::VerifierKeyInsert::entry_point: core::option::Option<alloc::string::String>
+pub midnight_decoding::MaintenanceChange::VerifierKeyRemove
+pub midnight_decoding::MaintenanceChange::VerifierKeyRemove::entry_point: core::option::Option<alloc::string::String>
+impl core::clone::Clone for midnight_decoding::MaintenanceChange
+pub fn midnight_decoding::MaintenanceChange::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::MaintenanceChange
+impl core::cmp::PartialEq for midnight_decoding::MaintenanceChange
+pub fn midnight_decoding::MaintenanceChange::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::MaintenanceChange
+pub fn midnight_decoding::MaintenanceChange::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::MaintenanceChange
+impl core::marker::Forget for midnight_decoding::MaintenanceChange
+impl core::marker::Freeze for midnight_decoding::MaintenanceChange
+impl core::marker::Move for midnight_decoding::MaintenanceChange
+impl core::marker::Send for midnight_decoding::MaintenanceChange
+impl core::marker::Sync for midnight_decoding::MaintenanceChange
+impl core::marker::Unpin for midnight_decoding::MaintenanceChange
+impl core::marker::UnsafeUnpin for midnight_decoding::MaintenanceChange
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::MaintenanceChange
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::MaintenanceChange
+pub enum midnight_decoding::Part
+pub midnight_decoding::Part::Fallible
+pub midnight_decoding::Part::Guaranteed
+impl core::clone::Clone for midnight_decoding::Part
+pub fn midnight_decoding::Part::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::Part
+impl core::cmp::PartialEq for midnight_decoding::Part
+pub fn midnight_decoding::Part::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::Part
+pub fn midnight_decoding::Part::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for midnight_decoding::Part
+impl core::marker::StructuralPartialEq for midnight_decoding::Part
+impl core::marker::Forget for midnight_decoding::Part
+impl core::marker::Freeze for midnight_decoding::Part
+impl core::marker::Move for midnight_decoding::Part
+impl core::marker::Send for midnight_decoding::Part
+impl core::marker::Sync for midnight_decoding::Part
+impl core::marker::Unpin for midnight_decoding::Part
+impl core::marker::UnsafeUnpin for midnight_decoding::Part
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::Part
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::Part
+pub enum midnight_decoding::PayloadKind
+pub midnight_decoding::PayloadKind::SystemTransaction(midnight_decoding::LedgerVersion)
+pub midnight_decoding::PayloadKind::Transaction(midnight_decoding::LedgerVersion)
+pub midnight_decoding::PayloadKind::Unknown
+impl core::clone::Clone for midnight_decoding::PayloadKind
+pub fn midnight_decoding::PayloadKind::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::PayloadKind
+impl core::cmp::PartialEq for midnight_decoding::PayloadKind
+pub fn midnight_decoding::PayloadKind::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::PayloadKind
+pub fn midnight_decoding::PayloadKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for midnight_decoding::PayloadKind
+pub fn midnight_decoding::PayloadKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for midnight_decoding::PayloadKind
+impl core::marker::StructuralPartialEq for midnight_decoding::PayloadKind
+impl core::marker::Forget for midnight_decoding::PayloadKind
+impl core::marker::Freeze for midnight_decoding::PayloadKind
+impl core::marker::Move for midnight_decoding::PayloadKind
+impl core::marker::Send for midnight_decoding::PayloadKind
+impl core::marker::Sync for midnight_decoding::PayloadKind
+impl core::marker::Unpin for midnight_decoding::PayloadKind
+impl core::marker::UnsafeUnpin for midnight_decoding::PayloadKind
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::PayloadKind
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::PayloadKind
+pub enum midnight_decoding::ShieldedCoinKind
+pub midnight_decoding::ShieldedCoinKind::Output
+pub midnight_decoding::ShieldedCoinKind::Transient
+impl core::clone::Clone for midnight_decoding::ShieldedCoinKind
+pub fn midnight_decoding::ShieldedCoinKind::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::ShieldedCoinKind
+impl core::cmp::PartialEq for midnight_decoding::ShieldedCoinKind
+pub fn midnight_decoding::ShieldedCoinKind::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::ShieldedCoinKind
+pub fn midnight_decoding::ShieldedCoinKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for midnight_decoding::ShieldedCoinKind
+pub fn midnight_decoding::ShieldedCoinKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for midnight_decoding::ShieldedCoinKind
+impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedCoinKind
+impl core::marker::Forget for midnight_decoding::ShieldedCoinKind
+impl core::marker::Freeze for midnight_decoding::ShieldedCoinKind
+impl core::marker::Move for midnight_decoding::ShieldedCoinKind
+impl core::marker::Send for midnight_decoding::ShieldedCoinKind
+impl core::marker::Sync for midnight_decoding::ShieldedCoinKind
+impl core::marker::Unpin for midnight_decoding::ShieldedCoinKind
+impl core::marker::UnsafeUnpin for midnight_decoding::ShieldedCoinKind
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ShieldedCoinKind
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ShieldedCoinKind
+#[non_exhaustive] pub enum midnight_decoding::SystemTransactionKind
+pub midnight_decoding::SystemTransactionKind::CNightGeneratesDustUpdate
+pub midnight_decoding::SystemTransactionKind::CNightGeneratesDustUpdate::events: alloc::vec::Vec<midnight_decoding::CNightGeneratesDustEvent>
+pub midnight_decoding::SystemTransactionKind::DistributeNight
+pub midnight_decoding::SystemTransactionKind::DistributeNight::claim_kind: midnight_decoding::ClaimKind
+pub midnight_decoding::SystemTransactionKind::DistributeNight::outputs: alloc::vec::Vec<midnight_decoding::UnshieldedOutputInstruction>
+pub midnight_decoding::SystemTransactionKind::DistributeReserve
+pub midnight_decoding::SystemTransactionKind::DistributeReserve::amount: u128
+pub midnight_decoding::SystemTransactionKind::Other
+pub midnight_decoding::SystemTransactionKind::Other::name: alloc::string::String
+pub midnight_decoding::SystemTransactionKind::OverwriteParameters
+pub midnight_decoding::SystemTransactionKind::OverwriteParameters::parameters: alloc::vec::Vec<u8>
+pub midnight_decoding::SystemTransactionKind::PayBlockRewardsToTreasury
+pub midnight_decoding::SystemTransactionKind::PayBlockRewardsToTreasury::amount: u128
+pub midnight_decoding::SystemTransactionKind::PayFromTreasuryShielded
+pub midnight_decoding::SystemTransactionKind::PayFromTreasuryShielded::nonce: [u8; 32]
+pub midnight_decoding::SystemTransactionKind::PayFromTreasuryShielded::outputs: alloc::vec::Vec<midnight_decoding::ShieldedOutputInstruction>
+pub midnight_decoding::SystemTransactionKind::PayFromTreasuryShielded::token_type: [u8; 32]
+pub midnight_decoding::SystemTransactionKind::PayFromTreasuryUnshielded
+pub midnight_decoding::SystemTransactionKind::PayFromTreasuryUnshielded::outputs: alloc::vec::Vec<midnight_decoding::UnshieldedOutputInstruction>
+pub midnight_decoding::SystemTransactionKind::PayFromTreasuryUnshielded::token_type: [u8; 32]
+pub midnight_decoding::SystemTransactionKind::UnlockToReserve
+pub midnight_decoding::SystemTransactionKind::UnlockToReserve::amount: u128
+pub midnight_decoding::SystemTransactionKind::UnlockToTreasury
+pub midnight_decoding::SystemTransactionKind::UnlockToTreasury::amount: u128
+impl midnight_decoding::SystemTransactionKind
+pub fn midnight_decoding::SystemTransactionKind::name(&self) -> &str
+impl core::clone::Clone for midnight_decoding::SystemTransactionKind
+pub fn midnight_decoding::SystemTransactionKind::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::SystemTransactionKind
+impl core::cmp::PartialEq for midnight_decoding::SystemTransactionKind
+pub fn midnight_decoding::SystemTransactionKind::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::SystemTransactionKind
+pub fn midnight_decoding::SystemTransactionKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::SystemTransactionKind
+impl core::marker::Forget for midnight_decoding::SystemTransactionKind
+impl core::marker::Freeze for midnight_decoding::SystemTransactionKind
+impl core::marker::Move for midnight_decoding::SystemTransactionKind
+impl core::marker::Send for midnight_decoding::SystemTransactionKind
+impl core::marker::Sync for midnight_decoding::SystemTransactionKind
+impl core::marker::Unpin for midnight_decoding::SystemTransactionKind
+impl core::marker::UnsafeUnpin for midnight_decoding::SystemTransactionKind
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::SystemTransactionKind
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::SystemTransactionKind
+pub enum midnight_decoding::TransactionIdentifier
+pub midnight_decoding::TransactionIdentifier::Merged([u8; 32])
+pub midnight_decoding::TransactionIdentifier::Unique([u8; 32])
+impl midnight_decoding::TransactionIdentifier
+pub const fn midnight_decoding::TransactionIdentifier::as_bytes(&self) -> &[u8; 32]
+pub const fn midnight_decoding::TransactionIdentifier::to_ledger_bytes(&self) -> [u8; 33]
+impl core::clone::Clone for midnight_decoding::TransactionIdentifier
+pub fn midnight_decoding::TransactionIdentifier::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::TransactionIdentifier
+impl core::cmp::PartialEq for midnight_decoding::TransactionIdentifier
+pub fn midnight_decoding::TransactionIdentifier::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::TransactionIdentifier
+pub fn midnight_decoding::TransactionIdentifier::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for midnight_decoding::TransactionIdentifier
+pub fn midnight_decoding::TransactionIdentifier::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for midnight_decoding::TransactionIdentifier
+impl core::marker::StructuralPartialEq for midnight_decoding::TransactionIdentifier
+impl core::marker::Forget for midnight_decoding::TransactionIdentifier
+impl core::marker::Freeze for midnight_decoding::TransactionIdentifier
+impl core::marker::Move for midnight_decoding::TransactionIdentifier
+impl core::marker::Send for midnight_decoding::TransactionIdentifier
+impl core::marker::Sync for midnight_decoding::TransactionIdentifier
+impl core::marker::Unpin for midnight_decoding::TransactionIdentifier
+impl core::marker::UnsafeUnpin for midnight_decoding::TransactionIdentifier
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::TransactionIdentifier
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::TransactionIdentifier
+#[non_exhaustive] pub enum midnight_decoding::TransactionKind
+pub midnight_decoding::TransactionKind::ClaimRewards(midnight_decoding::Claim)
+pub midnight_decoding::TransactionKind::Standard
+impl core::clone::Clone for midnight_decoding::TransactionKind
+pub fn midnight_decoding::TransactionKind::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::TransactionKind
+impl core::cmp::PartialEq for midnight_decoding::TransactionKind
+pub fn midnight_decoding::TransactionKind::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::TransactionKind
+pub fn midnight_decoding::TransactionKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::TransactionKind
+impl core::marker::Forget for midnight_decoding::TransactionKind
+impl core::marker::Freeze for midnight_decoding::TransactionKind
+impl core::marker::Move for midnight_decoding::TransactionKind
+impl core::marker::Send for midnight_decoding::TransactionKind
+impl core::marker::Sync for midnight_decoding::TransactionKind
+impl core::marker::Unpin for midnight_decoding::TransactionKind
+impl core::marker::UnsafeUnpin for midnight_decoding::TransactionKind
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::TransactionKind
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::TransactionKind
+pub struct midnight_decoding::CNightGeneratesDustEvent
+pub midnight_decoding::CNightGeneratesDustEvent::action: midnight_decoding::CNightGeneratesDustActionType
+pub midnight_decoding::CNightGeneratesDustEvent::nonce: [u8; 32]
+pub midnight_decoding::CNightGeneratesDustEvent::owner: [u8; 32]
+pub midnight_decoding::CNightGeneratesDustEvent::time: u64
+pub midnight_decoding::CNightGeneratesDustEvent::value: u128
+impl core::clone::Clone for midnight_decoding::CNightGeneratesDustEvent
+pub fn midnight_decoding::CNightGeneratesDustEvent::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::CNightGeneratesDustEvent
+impl core::cmp::PartialEq for midnight_decoding::CNightGeneratesDustEvent
+pub fn midnight_decoding::CNightGeneratesDustEvent::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::CNightGeneratesDustEvent
+pub fn midnight_decoding::CNightGeneratesDustEvent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::CNightGeneratesDustEvent
+impl core::marker::Forget for midnight_decoding::CNightGeneratesDustEvent
+impl core::marker::Freeze for midnight_decoding::CNightGeneratesDustEvent
+impl core::marker::Move for midnight_decoding::CNightGeneratesDustEvent
+impl core::marker::Send for midnight_decoding::CNightGeneratesDustEvent
+impl core::marker::Sync for midnight_decoding::CNightGeneratesDustEvent
+impl core::marker::Unpin for midnight_decoding::CNightGeneratesDustEvent
+impl core::marker::UnsafeUnpin for midnight_decoding::CNightGeneratesDustEvent
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::CNightGeneratesDustEvent
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::CNightGeneratesDustEvent
+pub struct midnight_decoding::Claim
+pub midnight_decoding::Claim::kind: midnight_decoding::ClaimKind
+pub midnight_decoding::Claim::owner: [u8; 32]
+pub midnight_decoding::Claim::value: u128
+impl core::clone::Clone for midnight_decoding::Claim
+pub fn midnight_decoding::Claim::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::Claim
+impl core::cmp::PartialEq for midnight_decoding::Claim
+pub fn midnight_decoding::Claim::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::Claim
+pub fn midnight_decoding::Claim::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::Claim
+impl core::marker::Forget for midnight_decoding::Claim
+impl core::marker::Freeze for midnight_decoding::Claim
+impl core::marker::Move for midnight_decoding::Claim
+impl core::marker::Send for midnight_decoding::Claim
+impl core::marker::Sync for midnight_decoding::Claim
+impl core::marker::Unpin for midnight_decoding::Claim
+impl core::marker::UnsafeUnpin for midnight_decoding::Claim
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::Claim
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::Claim
+pub struct midnight_decoding::ContractAction
+pub midnight_decoding::ContractAction::contract: [u8; 32]
+pub midnight_decoding::ContractAction::entry_point: core::option::Option<alloc::string::String>
+pub midnight_decoding::ContractAction::initial_state: core::option::Option<alloc::vec::Vec<u8>>
+pub midnight_decoding::ContractAction::kind: midnight_decoding::ActionKind
+pub midnight_decoding::ContractAction::maintenance_update: core::option::Option<midnight_decoding::MaintenanceUpdate>
+pub midnight_decoding::ContractAction::parts: alloc::vec::Vec<midnight_decoding::Part>
+pub midnight_decoding::ContractAction::segment: u16
+pub midnight_decoding::ContractAction::unreadable_logs: core::option::Option<u32>
+impl core::clone::Clone for midnight_decoding::ContractAction
+pub fn midnight_decoding::ContractAction::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::ContractAction
+impl core::cmp::PartialEq for midnight_decoding::ContractAction
+pub fn midnight_decoding::ContractAction::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::ContractAction
+pub fn midnight_decoding::ContractAction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::ContractAction
+impl core::marker::Forget for midnight_decoding::ContractAction
+impl core::marker::Freeze for midnight_decoding::ContractAction
+impl core::marker::Move for midnight_decoding::ContractAction
+impl core::marker::Send for midnight_decoding::ContractAction
+impl core::marker::Sync for midnight_decoding::ContractAction
+impl core::marker::Unpin for midnight_decoding::ContractAction
+impl core::marker::UnsafeUnpin for midnight_decoding::ContractAction
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ContractAction
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ContractAction
+pub struct midnight_decoding::ContractEvent
+pub midnight_decoding::ContractEvent::action: u32
+pub midnight_decoding::ContractEvent::data: alloc::vec::Vec<u8>
+pub midnight_decoding::ContractEvent::event_type: midnight_decoding::EventType
+pub midnight_decoding::ContractEvent::part: midnight_decoding::Part
+pub midnight_decoding::ContractEvent::version: u32
+impl midnight_decoding::ContractEvent
+pub const midnight_decoding::ContractEvent::NAME_SIZE: usize
+pub fn midnight_decoding::ContractEvent::name(&self) -> core::option::Option<&str>
+impl core::clone::Clone for midnight_decoding::ContractEvent
+pub fn midnight_decoding::ContractEvent::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::ContractEvent
+impl core::cmp::PartialEq for midnight_decoding::ContractEvent
+pub fn midnight_decoding::ContractEvent::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::ContractEvent
+pub fn midnight_decoding::ContractEvent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::ContractEvent
+impl core::marker::Forget for midnight_decoding::ContractEvent
+impl core::marker::Freeze for midnight_decoding::ContractEvent
+impl core::marker::Move for midnight_decoding::ContractEvent
+impl core::marker::Send for midnight_decoding::ContractEvent
+impl core::marker::Sync for midnight_decoding::ContractEvent
+impl core::marker::Unpin for midnight_decoding::ContractEvent
+impl core::marker::UnsafeUnpin for midnight_decoding::ContractEvent
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ContractEvent
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ContractEvent
+pub struct midnight_decoding::DecryptedCoin
+pub midnight_decoding::DecryptedCoin::kind: midnight_decoding::ShieldedCoinKind
+pub midnight_decoding::DecryptedCoin::nonce: [u8; 32]
+pub midnight_decoding::DecryptedCoin::offer: usize
+pub midnight_decoding::DecryptedCoin::position: usize
+pub midnight_decoding::DecryptedCoin::token_type: [u8; 32]
+pub midnight_decoding::DecryptedCoin::value: u128
+impl core::clone::Clone for midnight_decoding::DecryptedCoin
+pub fn midnight_decoding::DecryptedCoin::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::DecryptedCoin
+impl core::cmp::PartialEq for midnight_decoding::DecryptedCoin
+pub fn midnight_decoding::DecryptedCoin::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::DecryptedCoin
+pub fn midnight_decoding::DecryptedCoin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::DecryptedCoin
+impl core::marker::Forget for midnight_decoding::DecryptedCoin
+impl core::marker::Freeze for midnight_decoding::DecryptedCoin
+impl core::marker::Move for midnight_decoding::DecryptedCoin
+impl core::marker::Send for midnight_decoding::DecryptedCoin
+impl core::marker::Sync for midnight_decoding::DecryptedCoin
+impl core::marker::Unpin for midnight_decoding::DecryptedCoin
+impl core::marker::UnsafeUnpin for midnight_decoding::DecryptedCoin
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::DecryptedCoin
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::DecryptedCoin
+pub struct midnight_decoding::DustActions
+pub midnight_decoding::DustActions::fee_allowed_from_registrations: u128
+pub midnight_decoding::DustActions::fee_offered_by_spends: u128
+pub midnight_decoding::DustActions::registrations: alloc::vec::Vec<midnight_decoding::DustRegistration>
+pub midnight_decoding::DustActions::spends: alloc::vec::Vec<midnight_decoding::DustSpend>
+impl midnight_decoding::DustActions
+pub fn midnight_decoding::DustActions::registration_count(&self) -> usize
+pub fn midnight_decoding::DustActions::spend_count(&self) -> usize
+impl core::clone::Clone for midnight_decoding::DustActions
+pub fn midnight_decoding::DustActions::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::DustActions
+impl core::cmp::PartialEq for midnight_decoding::DustActions
+pub fn midnight_decoding::DustActions::eq(&self, &Self) -> bool
+impl core::default::Default for midnight_decoding::DustActions
+pub fn midnight_decoding::DustActions::default() -> Self
+impl core::fmt::Debug for midnight_decoding::DustActions
+pub fn midnight_decoding::DustActions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::DustActions
+impl core::marker::Forget for midnight_decoding::DustActions
+impl core::marker::Freeze for midnight_decoding::DustActions
+impl core::marker::Move for midnight_decoding::DustActions
+impl core::marker::Send for midnight_decoding::DustActions
+impl core::marker::Sync for midnight_decoding::DustActions
+impl core::marker::Unpin for midnight_decoding::DustActions
+impl core::marker::UnsafeUnpin for midnight_decoding::DustActions
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::DustActions
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::DustActions
+pub struct midnight_decoding::DustRegistration
+pub midnight_decoding::DustRegistration::allow_fee_payment: u128
+pub midnight_decoding::DustRegistration::ctime: u64
+pub midnight_decoding::DustRegistration::dust_address: core::option::Option<[u8; 32]>
+pub midnight_decoding::DustRegistration::night_address: [u8; 32]
+pub midnight_decoding::DustRegistration::segment: u16
+impl core::clone::Clone for midnight_decoding::DustRegistration
+pub fn midnight_decoding::DustRegistration::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::DustRegistration
+impl core::cmp::PartialEq for midnight_decoding::DustRegistration
+pub fn midnight_decoding::DustRegistration::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::DustRegistration
+pub fn midnight_decoding::DustRegistration::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::DustRegistration
+impl core::marker::Forget for midnight_decoding::DustRegistration
+impl core::marker::Freeze for midnight_decoding::DustRegistration
+impl core::marker::Move for midnight_decoding::DustRegistration
+impl core::marker::Send for midnight_decoding::DustRegistration
+impl core::marker::Sync for midnight_decoding::DustRegistration
+impl core::marker::Unpin for midnight_decoding::DustRegistration
+impl core::marker::UnsafeUnpin for midnight_decoding::DustRegistration
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::DustRegistration
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::DustRegistration
+pub struct midnight_decoding::DustSpend
+pub midnight_decoding::DustSpend::ctime: u64
+pub midnight_decoding::DustSpend::new_commitment: [u8; 32]
+pub midnight_decoding::DustSpend::old_nullifier: [u8; 32]
+pub midnight_decoding::DustSpend::segment: u16
+pub midnight_decoding::DustSpend::v_fee: u128
+impl core::clone::Clone for midnight_decoding::DustSpend
+pub fn midnight_decoding::DustSpend::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::DustSpend
+impl core::cmp::PartialEq for midnight_decoding::DustSpend
+pub fn midnight_decoding::DustSpend::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::DustSpend
+pub fn midnight_decoding::DustSpend::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::DustSpend
+impl core::marker::Forget for midnight_decoding::DustSpend
+impl core::marker::Freeze for midnight_decoding::DustSpend
+impl core::marker::Move for midnight_decoding::DustSpend
+impl core::marker::Send for midnight_decoding::DustSpend
+impl core::marker::Sync for midnight_decoding::DustSpend
+impl core::marker::Unpin for midnight_decoding::DustSpend
+impl core::marker::UnsafeUnpin for midnight_decoding::DustSpend
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::DustSpend
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::DustSpend
+pub struct midnight_decoding::Inspection
+pub midnight_decoding::Inspection::hash: [u8; 32]
+pub midnight_decoding::Inspection::kind: midnight_decoding::PayloadKind
+pub midnight_decoding::Inspection::tag: alloc::string::String
+impl midnight_decoding::Inspection
+pub const fn midnight_decoding::Inspection::ledger_version(&self) -> core::option::Option<midnight_decoding::LedgerVersion>
+impl core::clone::Clone for midnight_decoding::Inspection
+pub fn midnight_decoding::Inspection::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::Inspection
+impl core::cmp::PartialEq for midnight_decoding::Inspection
+pub fn midnight_decoding::Inspection::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::Inspection
+pub fn midnight_decoding::Inspection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::Inspection
+impl core::marker::Forget for midnight_decoding::Inspection
+impl core::marker::Freeze for midnight_decoding::Inspection
+impl core::marker::Move for midnight_decoding::Inspection
+impl core::marker::Send for midnight_decoding::Inspection
+impl core::marker::Sync for midnight_decoding::Inspection
+impl core::marker::Unpin for midnight_decoding::Inspection
+impl core::marker::UnsafeUnpin for midnight_decoding::Inspection
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::Inspection
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::Inspection
+pub struct midnight_decoding::Intent
+pub midnight_decoding::Intent::hash: [u8; 32]
+pub midnight_decoding::Intent::segment: u16
+pub midnight_decoding::Intent::ttl: u64
+impl core::clone::Clone for midnight_decoding::Intent
+pub fn midnight_decoding::Intent::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::Intent
+impl core::cmp::PartialEq for midnight_decoding::Intent
+pub fn midnight_decoding::Intent::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::Intent
+pub fn midnight_decoding::Intent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::Intent
+impl core::marker::Forget for midnight_decoding::Intent
+impl core::marker::Freeze for midnight_decoding::Intent
+impl core::marker::Move for midnight_decoding::Intent
+impl core::marker::Send for midnight_decoding::Intent
+impl core::marker::Sync for midnight_decoding::Intent
+impl core::marker::Unpin for midnight_decoding::Intent
+impl core::marker::UnsafeUnpin for midnight_decoding::Intent
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::Intent
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::Intent
+#[non_exhaustive] pub struct midnight_decoding::Limits
+pub midnight_decoding::Limits::max_child_refs: usize
+pub midnight_decoding::Limits::max_hashed_bytes: usize
+pub midnight_decoding::Limits::max_intent_hash_bytes: usize
+pub midnight_decoding::Limits::max_items: usize
+pub midnight_decoding::Limits::max_logged_bytes: usize
+pub midnight_decoding::Limits::max_nodes: usize
+pub midnight_decoding::Limits::max_transaction_size: usize
+pub midnight_decoding::Limits::max_transcript_ops: usize
+pub midnight_decoding::Limits::max_written_out_nodes: u64
+impl core::clone::Clone for midnight_decoding::Limits
+pub fn midnight_decoding::Limits::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::Limits
+impl core::cmp::PartialEq for midnight_decoding::Limits
+pub fn midnight_decoding::Limits::eq(&self, &Self) -> bool
+impl core::default::Default for midnight_decoding::Limits
+pub fn midnight_decoding::Limits::default() -> Self
+impl core::fmt::Debug for midnight_decoding::Limits
+pub fn midnight_decoding::Limits::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for midnight_decoding::Limits
+impl core::marker::StructuralPartialEq for midnight_decoding::Limits
+impl core::marker::Forget for midnight_decoding::Limits
+impl core::marker::Freeze for midnight_decoding::Limits
+impl core::marker::Move for midnight_decoding::Limits
+impl core::marker::Send for midnight_decoding::Limits
+impl core::marker::Sync for midnight_decoding::Limits
+impl core::marker::Unpin for midnight_decoding::Limits
+impl core::marker::UnsafeUnpin for midnight_decoding::Limits
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::Limits
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::Limits
+pub struct midnight_decoding::MaintenanceUpdate
+pub midnight_decoding::MaintenanceUpdate::changes: alloc::vec::Vec<midnight_decoding::MaintenanceChange>
+pub midnight_decoding::MaintenanceUpdate::counter: u32
+impl core::clone::Clone for midnight_decoding::MaintenanceUpdate
+pub fn midnight_decoding::MaintenanceUpdate::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::MaintenanceUpdate
+impl core::cmp::PartialEq for midnight_decoding::MaintenanceUpdate
+pub fn midnight_decoding::MaintenanceUpdate::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::MaintenanceUpdate
+pub fn midnight_decoding::MaintenanceUpdate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::MaintenanceUpdate
+impl core::marker::Forget for midnight_decoding::MaintenanceUpdate
+impl core::marker::Freeze for midnight_decoding::MaintenanceUpdate
+impl core::marker::Move for midnight_decoding::MaintenanceUpdate
+impl core::marker::Send for midnight_decoding::MaintenanceUpdate
+impl core::marker::Sync for midnight_decoding::MaintenanceUpdate
+impl core::marker::Unpin for midnight_decoding::MaintenanceUpdate
+impl core::marker::UnsafeUnpin for midnight_decoding::MaintenanceUpdate
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::MaintenanceUpdate
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::MaintenanceUpdate
+pub struct midnight_decoding::ShieldedDelta
+pub midnight_decoding::ShieldedDelta::token_type: [u8; 32]
+pub midnight_decoding::ShieldedDelta::value: i128
+impl core::clone::Clone for midnight_decoding::ShieldedDelta
+pub fn midnight_decoding::ShieldedDelta::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::ShieldedDelta
+impl core::cmp::PartialEq for midnight_decoding::ShieldedDelta
+pub fn midnight_decoding::ShieldedDelta::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::ShieldedDelta
+pub fn midnight_decoding::ShieldedDelta::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedDelta
+impl core::marker::Forget for midnight_decoding::ShieldedDelta
+impl core::marker::Freeze for midnight_decoding::ShieldedDelta
+impl core::marker::Move for midnight_decoding::ShieldedDelta
+impl core::marker::Send for midnight_decoding::ShieldedDelta
+impl core::marker::Sync for midnight_decoding::ShieldedDelta
+impl core::marker::Unpin for midnight_decoding::ShieldedDelta
+impl core::marker::UnsafeUnpin for midnight_decoding::ShieldedDelta
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ShieldedDelta
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ShieldedDelta
+pub struct midnight_decoding::ShieldedInput
+pub midnight_decoding::ShieldedInput::contract: core::option::Option<[u8; 32]>
+pub midnight_decoding::ShieldedInput::nullifier: [u8; 32]
+impl core::clone::Clone for midnight_decoding::ShieldedInput
+pub fn midnight_decoding::ShieldedInput::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::ShieldedInput
+impl core::cmp::PartialEq for midnight_decoding::ShieldedInput
+pub fn midnight_decoding::ShieldedInput::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::ShieldedInput
+pub fn midnight_decoding::ShieldedInput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedInput
+impl core::marker::Forget for midnight_decoding::ShieldedInput
+impl core::marker::Freeze for midnight_decoding::ShieldedInput
+impl core::marker::Move for midnight_decoding::ShieldedInput
+impl core::marker::Send for midnight_decoding::ShieldedInput
+impl core::marker::Sync for midnight_decoding::ShieldedInput
+impl core::marker::Unpin for midnight_decoding::ShieldedInput
+impl core::marker::UnsafeUnpin for midnight_decoding::ShieldedInput
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ShieldedInput
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ShieldedInput
+pub struct midnight_decoding::ShieldedOffer
+pub midnight_decoding::ShieldedOffer::deltas: alloc::vec::Vec<midnight_decoding::ShieldedDelta>
+pub midnight_decoding::ShieldedOffer::inputs: alloc::vec::Vec<midnight_decoding::ShieldedInput>
+pub midnight_decoding::ShieldedOffer::outputs: alloc::vec::Vec<midnight_decoding::ShieldedOutput>
+pub midnight_decoding::ShieldedOffer::part: midnight_decoding::Part
+pub midnight_decoding::ShieldedOffer::segment: u16
+pub midnight_decoding::ShieldedOffer::transients: alloc::vec::Vec<midnight_decoding::ShieldedTransient>
+impl midnight_decoding::ShieldedOffer
+pub fn midnight_decoding::ShieldedOffer::input_count(&self) -> usize
+pub fn midnight_decoding::ShieldedOffer::output_count(&self) -> usize
+pub fn midnight_decoding::ShieldedOffer::transient_count(&self) -> usize
+impl core::clone::Clone for midnight_decoding::ShieldedOffer
+pub fn midnight_decoding::ShieldedOffer::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::ShieldedOffer
+impl core::cmp::PartialEq for midnight_decoding::ShieldedOffer
+pub fn midnight_decoding::ShieldedOffer::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::ShieldedOffer
+pub fn midnight_decoding::ShieldedOffer::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedOffer
+impl core::marker::Forget for midnight_decoding::ShieldedOffer
+impl core::marker::Freeze for midnight_decoding::ShieldedOffer
+impl core::marker::Move for midnight_decoding::ShieldedOffer
+impl core::marker::Send for midnight_decoding::ShieldedOffer
+impl core::marker::Sync for midnight_decoding::ShieldedOffer
+impl core::marker::Unpin for midnight_decoding::ShieldedOffer
+impl core::marker::UnsafeUnpin for midnight_decoding::ShieldedOffer
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ShieldedOffer
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ShieldedOffer
+pub struct midnight_decoding::ShieldedOutput
+pub midnight_decoding::ShieldedOutput::ciphertext: core::option::Option<alloc::vec::Vec<u8>>
+pub midnight_decoding::ShieldedOutput::commitment: [u8; 32]
+pub midnight_decoding::ShieldedOutput::contract: core::option::Option<[u8; 32]>
+impl core::clone::Clone for midnight_decoding::ShieldedOutput
+pub fn midnight_decoding::ShieldedOutput::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::ShieldedOutput
+impl core::cmp::PartialEq for midnight_decoding::ShieldedOutput
+pub fn midnight_decoding::ShieldedOutput::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::ShieldedOutput
+pub fn midnight_decoding::ShieldedOutput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedOutput
+impl core::marker::Forget for midnight_decoding::ShieldedOutput
+impl core::marker::Freeze for midnight_decoding::ShieldedOutput
+impl core::marker::Move for midnight_decoding::ShieldedOutput
+impl core::marker::Send for midnight_decoding::ShieldedOutput
+impl core::marker::Sync for midnight_decoding::ShieldedOutput
+impl core::marker::Unpin for midnight_decoding::ShieldedOutput
+impl core::marker::UnsafeUnpin for midnight_decoding::ShieldedOutput
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ShieldedOutput
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ShieldedOutput
+pub struct midnight_decoding::ShieldedOutputInstruction
+pub midnight_decoding::ShieldedOutputInstruction::amount: u128
+pub midnight_decoding::ShieldedOutputInstruction::recipient: [u8; 32]
+impl core::clone::Clone for midnight_decoding::ShieldedOutputInstruction
+pub fn midnight_decoding::ShieldedOutputInstruction::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::ShieldedOutputInstruction
+impl core::cmp::PartialEq for midnight_decoding::ShieldedOutputInstruction
+pub fn midnight_decoding::ShieldedOutputInstruction::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::ShieldedOutputInstruction
+pub fn midnight_decoding::ShieldedOutputInstruction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedOutputInstruction
+impl core::marker::Forget for midnight_decoding::ShieldedOutputInstruction
+impl core::marker::Freeze for midnight_decoding::ShieldedOutputInstruction
+impl core::marker::Move for midnight_decoding::ShieldedOutputInstruction
+impl core::marker::Send for midnight_decoding::ShieldedOutputInstruction
+impl core::marker::Sync for midnight_decoding::ShieldedOutputInstruction
+impl core::marker::Unpin for midnight_decoding::ShieldedOutputInstruction
+impl core::marker::UnsafeUnpin for midnight_decoding::ShieldedOutputInstruction
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ShieldedOutputInstruction
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ShieldedOutputInstruction
+pub struct midnight_decoding::ShieldedTransient
+pub midnight_decoding::ShieldedTransient::ciphertext: core::option::Option<alloc::vec::Vec<u8>>
+pub midnight_decoding::ShieldedTransient::commitment: [u8; 32]
+pub midnight_decoding::ShieldedTransient::contract: core::option::Option<[u8; 32]>
+pub midnight_decoding::ShieldedTransient::nullifier: [u8; 32]
+impl core::clone::Clone for midnight_decoding::ShieldedTransient
+pub fn midnight_decoding::ShieldedTransient::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::ShieldedTransient
+impl core::cmp::PartialEq for midnight_decoding::ShieldedTransient
+pub fn midnight_decoding::ShieldedTransient::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::ShieldedTransient
+pub fn midnight_decoding::ShieldedTransient::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedTransient
+impl core::marker::Forget for midnight_decoding::ShieldedTransient
+impl core::marker::Freeze for midnight_decoding::ShieldedTransient
+impl core::marker::Move for midnight_decoding::ShieldedTransient
+impl core::marker::Send for midnight_decoding::ShieldedTransient
+impl core::marker::Sync for midnight_decoding::ShieldedTransient
+impl core::marker::Unpin for midnight_decoding::ShieldedTransient
+impl core::marker::UnsafeUnpin for midnight_decoding::ShieldedTransient
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ShieldedTransient
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ShieldedTransient
+pub struct midnight_decoding::SystemTransaction
+pub midnight_decoding::SystemTransaction::hash: [u8; 32]
+pub midnight_decoding::SystemTransaction::kind: midnight_decoding::SystemTransactionKind
+pub midnight_decoding::SystemTransaction::ledger_version: midnight_decoding::LedgerVersion
+impl core::clone::Clone for midnight_decoding::SystemTransaction
+pub fn midnight_decoding::SystemTransaction::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::SystemTransaction
+impl core::cmp::PartialEq for midnight_decoding::SystemTransaction
+pub fn midnight_decoding::SystemTransaction::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::SystemTransaction
+pub fn midnight_decoding::SystemTransaction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::SystemTransaction
+impl core::marker::Forget for midnight_decoding::SystemTransaction
+impl core::marker::Freeze for midnight_decoding::SystemTransaction
+impl core::marker::Move for midnight_decoding::SystemTransaction
+impl core::marker::Send for midnight_decoding::SystemTransaction
+impl core::marker::Sync for midnight_decoding::SystemTransaction
+impl core::marker::Unpin for midnight_decoding::SystemTransaction
+impl core::marker::UnsafeUnpin for midnight_decoding::SystemTransaction
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::SystemTransaction
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::SystemTransaction
+pub struct midnight_decoding::Transaction
+pub midnight_decoding::Transaction::contract_actions: alloc::vec::Vec<midnight_decoding::ContractAction>
+pub midnight_decoding::Transaction::contract_events: midnight_decoding::ContractEvents
+pub midnight_decoding::Transaction::dust_actions: midnight_decoding::DustActions
+pub midnight_decoding::Transaction::hash: [u8; 32]
+pub midnight_decoding::Transaction::identifiers: alloc::vec::Vec<midnight_decoding::TransactionIdentifier>
+pub midnight_decoding::Transaction::intents: alloc::vec::Vec<midnight_decoding::Intent>
+pub midnight_decoding::Transaction::kind: midnight_decoding::TransactionKind
+pub midnight_decoding::Transaction::ledger_version: midnight_decoding::LedgerVersion
+pub midnight_decoding::Transaction::shielded_offers: alloc::vec::Vec<midnight_decoding::ShieldedOffer>
+pub midnight_decoding::Transaction::ttl: core::option::Option<u64>
+pub midnight_decoding::Transaction::unshielded_inputs: alloc::vec::Vec<midnight_decoding::UnshieldedInput>
+pub midnight_decoding::Transaction::unshielded_outputs: alloc::vec::Vec<midnight_decoding::UnshieldedOutput>
+impl midnight_decoding::Transaction
+pub fn midnight_decoding::Transaction::unreadable_logs(&self) -> core::option::Option<u32>
+impl core::clone::Clone for midnight_decoding::Transaction
+pub fn midnight_decoding::Transaction::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::Transaction
+impl core::cmp::PartialEq for midnight_decoding::Transaction
+pub fn midnight_decoding::Transaction::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::Transaction
+pub fn midnight_decoding::Transaction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::Transaction
+impl core::marker::Forget for midnight_decoding::Transaction
+impl core::marker::Freeze for midnight_decoding::Transaction
+impl core::marker::Move for midnight_decoding::Transaction
+impl core::marker::Send for midnight_decoding::Transaction
+impl core::marker::Sync for midnight_decoding::Transaction
+impl core::marker::Unpin for midnight_decoding::Transaction
+impl core::marker::UnsafeUnpin for midnight_decoding::Transaction
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::Transaction
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::Transaction
+pub struct midnight_decoding::UnshieldedInput
+pub midnight_decoding::UnshieldedInput::intent_hash: [u8; 32]
+pub midnight_decoding::UnshieldedInput::output_no: u32
+pub midnight_decoding::UnshieldedInput::owner: [u8; 32]
+pub midnight_decoding::UnshieldedInput::part: midnight_decoding::Part
+pub midnight_decoding::UnshieldedInput::segment: u16
+pub midnight_decoding::UnshieldedInput::token_type: [u8; 32]
+pub midnight_decoding::UnshieldedInput::value: u128
+impl core::clone::Clone for midnight_decoding::UnshieldedInput
+pub fn midnight_decoding::UnshieldedInput::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::UnshieldedInput
+impl core::cmp::PartialEq for midnight_decoding::UnshieldedInput
+pub fn midnight_decoding::UnshieldedInput::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::UnshieldedInput
+pub fn midnight_decoding::UnshieldedInput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::UnshieldedInput
+impl core::marker::Forget for midnight_decoding::UnshieldedInput
+impl core::marker::Freeze for midnight_decoding::UnshieldedInput
+impl core::marker::Move for midnight_decoding::UnshieldedInput
+impl core::marker::Send for midnight_decoding::UnshieldedInput
+impl core::marker::Sync for midnight_decoding::UnshieldedInput
+impl core::marker::Unpin for midnight_decoding::UnshieldedInput
+impl core::marker::UnsafeUnpin for midnight_decoding::UnshieldedInput
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::UnshieldedInput
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::UnshieldedInput
+pub struct midnight_decoding::UnshieldedOutput
+pub midnight_decoding::UnshieldedOutput::intent_hash: [u8; 32]
+pub midnight_decoding::UnshieldedOutput::output_no: u32
+pub midnight_decoding::UnshieldedOutput::owner: [u8; 32]
+pub midnight_decoding::UnshieldedOutput::part: midnight_decoding::Part
+pub midnight_decoding::UnshieldedOutput::segment: u16
+pub midnight_decoding::UnshieldedOutput::token_type: [u8; 32]
+pub midnight_decoding::UnshieldedOutput::value: u128
+impl core::clone::Clone for midnight_decoding::UnshieldedOutput
+pub fn midnight_decoding::UnshieldedOutput::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::UnshieldedOutput
+impl core::cmp::PartialEq for midnight_decoding::UnshieldedOutput
+pub fn midnight_decoding::UnshieldedOutput::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::UnshieldedOutput
+pub fn midnight_decoding::UnshieldedOutput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::UnshieldedOutput
+impl core::marker::Forget for midnight_decoding::UnshieldedOutput
+impl core::marker::Freeze for midnight_decoding::UnshieldedOutput
+impl core::marker::Move for midnight_decoding::UnshieldedOutput
+impl core::marker::Send for midnight_decoding::UnshieldedOutput
+impl core::marker::Sync for midnight_decoding::UnshieldedOutput
+impl core::marker::Unpin for midnight_decoding::UnshieldedOutput
+impl core::marker::UnsafeUnpin for midnight_decoding::UnshieldedOutput
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::UnshieldedOutput
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::UnshieldedOutput
+pub struct midnight_decoding::UnshieldedOutputInstruction
+pub midnight_decoding::UnshieldedOutputInstruction::amount: u128
+pub midnight_decoding::UnshieldedOutputInstruction::nonce: [u8; 32]
+pub midnight_decoding::UnshieldedOutputInstruction::recipient: [u8; 32]
+impl core::clone::Clone for midnight_decoding::UnshieldedOutputInstruction
+pub fn midnight_decoding::UnshieldedOutputInstruction::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::UnshieldedOutputInstruction
+impl core::cmp::PartialEq for midnight_decoding::UnshieldedOutputInstruction
+pub fn midnight_decoding::UnshieldedOutputInstruction::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::UnshieldedOutputInstruction
+pub fn midnight_decoding::UnshieldedOutputInstruction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::UnshieldedOutputInstruction
+impl core::marker::Forget for midnight_decoding::UnshieldedOutputInstruction
+impl core::marker::Freeze for midnight_decoding::UnshieldedOutputInstruction
+impl core::marker::Move for midnight_decoding::UnshieldedOutputInstruction
+impl core::marker::Send for midnight_decoding::UnshieldedOutputInstruction
+impl core::marker::Sync for midnight_decoding::UnshieldedOutputInstruction
+impl core::marker::Unpin for midnight_decoding::UnshieldedOutputInstruction
+impl core::marker::UnsafeUnpin for midnight_decoding::UnshieldedOutputInstruction
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::UnshieldedOutputInstruction
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::UnshieldedOutputInstruction
+pub struct midnight_decoding::ViewingKey
+impl midnight_decoding::ViewingKey
+pub fn midnight_decoding::ViewingKey::from_bytes([u8; 32]) -> core::result::Result<Self, midnight_decoding::Error>
+pub fn midnight_decoding::ViewingKey::match_transaction_for_owner(&self, &midnight_decoding::Transaction, [u8; 32]) -> core::result::Result<alloc::vec::Vec<midnight_decoding::DecryptedCoin>, midnight_decoding::Error>
+pub fn midnight_decoding::ViewingKey::match_transaction_unchecked(&self, &midnight_decoding::Transaction) -> core::result::Result<alloc::vec::Vec<midnight_decoding::DecryptedCoin>, midnight_decoding::Error>
+impl core::clone::Clone for midnight_decoding::ViewingKey
+pub fn midnight_decoding::ViewingKey::clone(&self) -> Self
+impl core::convert::TryFrom<[u8; 32]> for midnight_decoding::ViewingKey
+pub type midnight_decoding::ViewingKey::Error = midnight_decoding::Error
+pub fn midnight_decoding::ViewingKey::try_from([u8; 32]) -> core::result::Result<Self, Self::Error>
+impl core::fmt::Debug for midnight_decoding::ViewingKey
+pub fn midnight_decoding::ViewingKey::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::ops::drop::Drop for midnight_decoding::ViewingKey
+pub fn midnight_decoding::ViewingKey::drop(&mut self)
+impl core::marker::Forget for midnight_decoding::ViewingKey
+impl core::marker::Freeze for midnight_decoding::ViewingKey
+impl core::marker::Move for midnight_decoding::ViewingKey
+impl core::marker::Send for midnight_decoding::ViewingKey
+impl core::marker::Sync for midnight_decoding::ViewingKey
+impl core::marker::Unpin for midnight_decoding::ViewingKey
+impl core::marker::UnsafeUnpin for midnight_decoding::ViewingKey
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ViewingKey
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ViewingKey
+pub const midnight_decoding::DEFAULT_MAX_CHILD_REFS: usize
+pub const midnight_decoding::DEFAULT_MAX_HASHED_BYTES: usize
+pub const midnight_decoding::DEFAULT_MAX_INTENT_HASH_BYTES: usize
+pub const midnight_decoding::DEFAULT_MAX_ITEMS: usize
+pub const midnight_decoding::DEFAULT_MAX_LOGGED_BYTES: usize
+pub const midnight_decoding::DEFAULT_MAX_NODES: usize
+pub const midnight_decoding::DEFAULT_MAX_TRANSACTION_SIZE: usize
+pub const midnight_decoding::DEFAULT_MAX_TRANSCRIPT_OPS: usize
+pub const midnight_decoding::DEFAULT_MAX_WRITTEN_OUT_NODES: u64
+pub fn midnight_decoding::inspect(&[u8]) -> core::result::Result<midnight_decoding::Inspection, midnight_decoding::Error>
+pub fn midnight_decoding::read_system_transaction(&[u8]) -> core::result::Result<midnight_decoding::SystemTransaction, midnight_decoding::Error>
+pub fn midnight_decoding::read_system_transaction_with_limits(&[u8], midnight_decoding::Limits) -> core::result::Result<midnight_decoding::SystemTransaction, midnight_decoding::Error>
+pub fn midnight_decoding::read_transaction(&[u8]) -> core::result::Result<midnight_decoding::Transaction, midnight_decoding::Error>
+pub fn midnight_decoding::read_transaction_with_limits(&[u8], midnight_decoding::Limits) -> core::result::Result<midnight_decoding::Transaction, midnight_decoding::Error>
