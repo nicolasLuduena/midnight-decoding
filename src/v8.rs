@@ -82,17 +82,20 @@ pub(crate) fn system_transaction_tag() -> std::borrow::Cow<'static, str> {
 }
 
 /// Deserializes a Ledger 8 transaction (including its tag) into the upstream
-/// type, first checking from the raw storage node graph that expanding shared
-/// subtrees stays within [`crate::DEFAULT_MAX_WRITTEN_OUT_NODES`].
+/// type, first checking that the raw storage node count stays within
+/// [`crate::DEFAULT_MAX_NODES`] and that expanding shared subtrees stays within
+/// [`crate::DEFAULT_MAX_WRITTEN_OUT_NODES`].
 pub(crate) fn decode(bytes: &[u8]) -> Result<Full, ReadError> {
+    read::check_node_limit(bytes, crate::DEFAULT_MAX_NODES)?;
     within_written_out_size(bytes, crate::DEFAULT_MAX_WRITTEN_OUT_NODES)?;
     read::decode(bytes)
 }
 
 /// Reads a Ledger 8 transaction (including its tag) within `limits`, first
-/// checking from the raw storage node graph that expanding shared subtrees
-/// stays within `limits.max_written_out_nodes`.
+/// checking that the raw storage node count stays within `limits.max_nodes` and
+/// that expanding shared subtrees stays within `limits.max_written_out_nodes`.
 pub(crate) fn read(bytes: &[u8], limits: Limits) -> Result<Transaction, ReadError> {
+    read::check_node_limit(bytes, limits.max_nodes)?;
     within_written_out_size(bytes, limits.max_written_out_nodes)?;
     read::read(bytes, limits)
 }

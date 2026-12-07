@@ -24,7 +24,12 @@
 //! and runs on the same dedicated 64 MiB stack thread as
 //! [`crate::read_transaction`] and [`crate::read_system_transaction`], turning
 //! upstream panics into [`crate::Error::LedgerFailed`] and thread spawn
-//! failures into [`crate::Error::Unavailable`].
+//! failures into [`crate::Error::Unavailable`]. Because typed decode has no
+//! [`crate::Limits`] parameter, user-transaction decoders also enforce the
+//! fixed pre-decode [`crate::DEFAULT_MAX_NODES`] storage node count guard
+//! (and, for Ledger 8, [`crate::DEFAULT_MAX_WRITTEN_OUT_NODES`]), returning
+//! [`crate::Error::LimitExceeded`] when exceeded. System-transaction decoders
+//! do not apply storage-node guards.
 //!
 //! The structural item, deployment-hashing, transcript-operation, and
 //! logged-byte limits in [`crate::Limits`] apply **only to Read**
@@ -64,11 +69,14 @@ fn decode_inner<T: Send>(
 /// Available when the `ledger-8` feature is enabled.
 ///
 /// Decoding through this module enforces the byte size limit and runs on a
-/// dedicated 64 MiB stack thread (plus Ledger 8's pre-decode storage-node
-/// expansion guard so hostile shared DAGs cannot hang upstream
-/// deserialization). The item, hashing, transcript, and logged-byte limits in
-/// [`crate::Limits`] apply only to Read; walking the returned upstream types
-/// is the caller's responsibility.
+/// dedicated 64 MiB stack thread (plus the pre-decode
+/// [`crate::DEFAULT_MAX_NODES`] storage-node count guard and Ledger 8's
+/// [`crate::DEFAULT_MAX_WRITTEN_OUT_NODES`] written-out expansion guard on
+/// user transactions so hostile node graphs cannot exhaust memory or hang
+/// upstream deserialization; typed decode has no [`crate::Limits`] parameter).
+/// The item, hashing, transcript, and logged-byte limits in [`crate::Limits`]
+/// apply only to Read; walking the returned upstream types is the caller's
+/// responsibility.
 #[cfg(feature = "ledger-8")]
 pub mod v8 {
     /// Upstream `midnight-coin-structure` crate for Ledger 8.
@@ -110,7 +118,8 @@ pub mod v8 {
     /// - [`Error::TooLarge`] if `bytes` exceeds [`DEFAULT_MAX_TRANSACTION_SIZE`].
     /// - [`Error::NotTagged`] if `bytes` has no valid `midnight:<tag>:` prefix.
     /// - [`Error::UnsupportedVersion`] if the tag is not known to this crate.
-    /// - [`Error::LimitExceeded`] if the Ledger 8 storage node graph exceeds
+    /// - [`Error::LimitExceeded`] if the storage node graph exceeds
+    ///   [`crate::DEFAULT_MAX_NODES`] nodes or
     ///   [`crate::DEFAULT_MAX_WRITTEN_OUT_NODES`] written-out nodes.
     /// - [`Error::Malformed`] if the tag belongs to another ledger version or
     ///   a system transaction (naming the tag given), or if deserialization
@@ -202,9 +211,13 @@ pub mod v8 {
 /// Available when the `ledger-9` feature is enabled.
 ///
 /// Decoding through this module enforces the byte size limit and runs on a
-/// dedicated 64 MiB stack thread. The item, hashing, transcript, and
-/// logged-byte limits in [`crate::Limits`] apply only to Read; walking the
-/// returned upstream types is the caller's responsibility.
+/// dedicated 64 MiB stack thread (plus the pre-decode
+/// [`crate::DEFAULT_MAX_NODES`] storage-node count guard on user transactions
+/// so hostile node lists cannot exhaust memory during upstream
+/// deserialization; typed decode has no [`crate::Limits`] parameter). The
+/// item, hashing, transcript, and logged-byte limits in [`crate::Limits`]
+/// apply only to Read; walking the returned upstream types is the caller's
+/// responsibility.
 #[cfg(feature = "ledger-9")]
 pub mod v9 {
     /// Upstream `midnight-coin-structure` crate for Ledger 9.
@@ -246,6 +259,8 @@ pub mod v9 {
     /// - [`Error::TooLarge`] if `bytes` exceeds [`DEFAULT_MAX_TRANSACTION_SIZE`].
     /// - [`Error::NotTagged`] if `bytes` has no valid `midnight:<tag>:` prefix.
     /// - [`Error::UnsupportedVersion`] if the tag is not known to this crate.
+    /// - [`Error::LimitExceeded`] if the storage node graph exceeds
+    ///   [`crate::DEFAULT_MAX_NODES`] nodes.
     /// - [`Error::Malformed`] if the tag belongs to another ledger version or
     ///   a system transaction (naming the tag given), or if deserialization
     ///   fails.

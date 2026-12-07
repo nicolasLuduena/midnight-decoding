@@ -16,7 +16,7 @@ use std::io;
 use midnight_base_crypto::hash::PersistentHashWriter;
 #[cfg(test)]
 use midnight_serialize::Tagged;
-use midnight_serialize::{Serializable, tagged_deserialize, tagged_serialize};
+use midnight_serialize::{Deserializable, Serializable, tagged_deserialize, tagged_serialize};
 
 use super::coin_structure::coin::UserAddress;
 use super::ledger::structure::{
@@ -64,16 +64,46 @@ pub(crate) fn tag() -> Cow<'static, str> {
     <Full as Tagged>::tag()
 }
 
+/// Checks the `TopoSortedNodes` length prefix after the serialization tag in
+/// `bytes` before any upstream deserialization runs.
+///
+/// A serialized user transaction starts with a `Vec<TopoSortedNode>` length
+/// prefix (`u32`). Upstream allocates per-node tables and hashes every node
+/// before inspecting the transaction root, so checking the prefix first avoids
+/// unbounded memory and CPU work on hostile inputs. If the tag or length
+/// prefix cannot be read, returns `Ok(())` so upstream deserialization
+/// produces its normal malformed error.
+pub(crate) fn check_node_limit(bytes: &[u8], max_nodes: usize) -> Result<(), ReadError> {
+    let Some((_, mut body)) = crate::tags::split_tag_and_body(bytes) else {
+        return Ok(());
+    };
+
+    let Ok(node_count) = u32::deserialize(&mut body, 0) else {
+        return Ok(());
+    };
+
+    let count = node_count as usize;
+    if count > max_nodes {
+        return Err(ReadError::LimitExceeded(format!(
+            "it holds {count} storage nodes, more than the {max_nodes} node limit"
+        )));
+    }
+
+    Ok(())
+}
+
 /// Deserializes a transaction of this ledger version (including its tag) into
 /// the upstream ledger's own transaction type without applying Read's item
-/// limits.
+/// limits, after checking [`crate::DEFAULT_MAX_NODES`].
 pub(crate) fn decode(mut bytes: &[u8]) -> Result<Full, ReadError> {
+    check_node_limit(bytes, crate::DEFAULT_MAX_NODES)?;
     tagged_deserialize(&mut bytes).map_err(|error| ReadError::Malformed(error.to_string()))
 }
 
 /// Reads a transaction of this ledger version (including its tag) within
 /// `limits`.
 pub(crate) fn read(mut bytes: &[u8], limits: Limits) -> Result<Transaction, ReadError> {
+    check_node_limit(bytes, limits.max_nodes)?;
     let transaction: Full = tagged_deserialize(&mut bytes).map_err(|error| error.to_string())?;
 
     if let LedgerTransaction::Standard(standard) = &transaction {

@@ -525,3 +525,22 @@ fn reading_a_system_transaction_from_a_small_caller_stack_succeeds() {
     assert_eq!(read.ledger_version, LEDGER_VERSION);
     assert_eq!(read.kind.name(), "OverwriteParameters");
 }
+
+#[test]
+fn max_nodes_limit_does_not_apply_to_system_transactions() {
+    let upstream = UpstreamSystemTransaction::PayBlockRewardsToTreasury { amount: 42 };
+    let bytes = serialize(&upstream);
+
+    let read = read_system_transaction_with_limits(
+        &bytes,
+        Limits {
+            max_nodes: 0,
+            ..Limits::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        read.kind,
+        SystemTransactionKind::PayBlockRewardsToTreasury { amount: 42 }
+    );
+}
