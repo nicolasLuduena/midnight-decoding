@@ -6,8 +6,11 @@ A standalone Rust library crate for inspecting and decoding Midnight transaction
 
 - `ledger-8` (enabled by default): decodes Ledger 8 transactions using the pinned upstream Ledger 8 crates.
 - `ledger-9` (enabled by default): decodes Ledger 9 transactions using the pinned upstream Ledger 9 crates.
+- `block` (opt-in): decodes SCALE Midnight blocks, Substrate V14/V15 runtime metadata, runtime events (`System.Events`), and transaction execution outcomes (`midnight_decoding::block`). Off by default so transaction-only tools build without SCALE/metadata dependencies.
 - Single-version builds (`--no-default-features --features ledger-8` or `--no-default-features --features ledger-9`): compile in only the ledger version you need. Passing a transaction for a known version whose feature is off returns `Error::VersionNotCompiledIn(version)`.
 - `--no-default-features`: builds with no upstream Midnight ledger crates for tag inspection only.
+
+For connecting to a Midnight node over JSON-RPC WebSocket (`ws://` / `wss://`), see the companion [`midnight-node`](crates/midnight-node) workspace crate, which keeps all async runtime and WebSocket dependencies out of `midnight-decoding`.
 
 ## Inspect
 
@@ -278,6 +281,31 @@ Every upstream crate that defines a serialized ledger type is pinned to an exact
 | `midnight-storage` | `=3.0.0` |
 | `midnight-transient-crypto` | `=3.0.1` |
 | `midnight-zswap` | `=9.0.1` |
+
+## Blocks, runtime events, and outcomes (`block` feature)
+
+Enable the opt-in `block` feature to decode raw SCALE Midnight blocks and `System.Events` against V14/V15 runtime metadata, pick out Midnight user and system transactions, and settle each transaction's on-chain outcome (`Applied`, `PartlyApplied`, `Failed`, or `Unknown`):
+
+```rust,ignore
+use midnight_decoding::block::{Metadata, events_for_extrinsic, outcome, read_block};
+
+fn decode_block(block_bytes: &[u8], metadata_bytes: &[u8], events_bytes: &[u8]) {
+    let metadata = Metadata::decode(metadata_bytes).unwrap();
+    let block = read_block(block_bytes, &metadata).unwrap();
+    let events = metadata.events(events_bytes).unwrap();
+
+    for (ext_idx, tx_bytes) in block.transactions() {
+        let tx = midnight_decoding::read_transaction(tx_bytes).ok();
+        let ext_events = events_for_extrinsic(&events, ext_idx);
+        let settled = outcome::settle(tx.as_ref(), Ok(&ext_events));
+        println!("extrinsic {ext_idx}: {:?}", settled.status);
+    }
+}
+```
+
+## Following a Midnight node (`midnight-node` crate)
+
+The companion `midnight-node` crate (`crates/midnight-node`) provides an async JSON-RPC over WebSocket `Client` and stateful `Follower` with genesis-hash network verification (`Mainnet`, `Preprod`, `Preview`, or `Custom`), start from tip/origin/height/saved cursor, fork resets (or `FollowMode::Finalized` for no resets), metadata caching, and automatic reconnect with exponential backoff.
 
 ## Requirements
 
