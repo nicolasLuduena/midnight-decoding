@@ -279,27 +279,6 @@ Every upstream crate that defines a serialized ledger type is pinned to an exact
 | `midnight-transient-crypto` | `=3.0.1` |
 | `midnight-zswap` | `=9.0.1` |
 
-## Checklist for adding a ledger version
-
-When a new Midnight ledger version (such as Ledger 10) is released, follow these steps:
-
-1. **Pin upstream crates in `Cargo.toml`**: add exact (`=x.y.z`) optional dependencies for every upstream crate that defines a serialized type in the new version, using renamed dependencies (such as `-v10`) wherever a crate coexists with an earlier version. Add a `ledger-<N>` Cargo feature enabling those dependencies (plus the shared upstream crates and `dep:zeroize`), and add `ledger-<N>` to `default`.
-2. **Add the version enum variant**: add `LedgerVersion::V<N>` in `src/lib.rs` and update `LedgerVersion::as_u32`.
-3. **Register serialization tags**: add the exact transaction and system transaction tag rows to `KNOWN_TAGS` in `src/tags.rs`, and add a feature-gated test verifying those rows against the new upstream types' `Tagged::tag()` output.
-4. **Add the per-version reader, system-transaction, viewing-key, and typed modules**:
-   - Create `src/v<N>.rs` behind `#[cfg(feature = "ledger-<N>")]`. If the upstream types share the same names and shape as existing versions, include `src/read.rs` via `#[path = "read.rs"]` and provide the version's crate aliases, `Signature` type, `LEDGER_VERSION`, `LOGGED` callback, `write_intent_hash_data` helper, `map_version_specific_update` hook, `check_node_graph` pre-decode guard, and `#[cfg(test)] system_transaction_tag()`. Verify that the new version's user transactions still serialize as `TopoSortedNodes` (`Vec<TopoSortedNode { child_indices: Vec<u64>, data: Vec<u8> }>` with SCALE-encoded lengths and child indices) so `src/read.rs`'s allocation-free `scan_node_list` (bounding both Read and typed decode by `limits.max_nodes` and `limits.max_child_refs`) still applies. If the upstream type shapes differ, implement a dedicated reader in `src/v<N>.rs` with the same pre-decode storage-node and child-reference guard on both `read` and `decode`.
-   - Create `src/read_system/v<N>.rs` (providing `ledger`, `LEDGER_VERSION`, and `map_version_specific` for `src/read_system/shared.rs`), wire it in `src/read_system.rs`, and verify that `check_list_lengths_before_decode` in `src/read_system.rs` still matches the new version's `SystemTransaction` enum discriminants and list positions.
-   - Wire dispatch for `LedgerVersion::V<N>` in `read_transaction_with_limits` and `read_system_transaction_with_limits` in `src/lib.rs`.
-   - Create `src/viewing_key/v<N>.rs` (providing `coin_structure`, `transient_crypto`, and `zswap` for `src/viewing_key/shared.rs`) and wire it into `src/viewing_key.rs` (module declaration, `ViewingKey::from_bytes` validation, and `ViewingKey::match_with_owner` dispatch).
-   - Add `typed::v<N>` (transaction and system transaction type aliases, decode functions, upstream crate re-exports, and a panic-containment test case) in `src/typed.rs`.
-   - Update feature gates mentioning compiled-in ledger versions across `src/contained.rs` (`catch_panic`), `src/events.rs` (`Logged` and `Log`), `src/model.rs` (`entry_point_name`), `src/read_system.rs`, `src/tags.rs` (`ExpectedPayload::Exact`), `src/viewing_key.rs`, `src/typed.rs`, and `src/lib.rs`.
-5. **Add real fixtures and tests**:
-   - Store a real serialized transaction fixture under `tests/fixtures/` (documented in `tests/fixtures/README.md`) and add a loader for it in `tests/common/mod.rs`.
-   - Add `inspect` and `read_transaction` tests in `tests/inspect.rs` and `tests/read.rs` (updating helper feature gates, adding a `#[cfg(not(feature = "ledger-<N>"))]` test for `Error::VersionNotCompiledIn`, hostile-input tests, and cross-version dispatch tests).
-   - Add per-version test modules for all five shared suites and update each driver file's feature gates and cross-version/`VersionNotCompiledIn` tests: `tests/read_constructed/v<N>.rs` (wired in `tests/read_constructed.rs`), `tests/read_system/v<N>.rs` (wired in `tests/read_system.rs`), `tests/typed/v<N>.rs` (wired in `tests/typed.rs`), `tests/typed_system/v<N>.rs` (wired in `tests/typed_system.rs`), and `tests/viewing_key/v<N>.rs` (wired in `tests/viewing_key.rs`).
-6. **Update CI and lockfile**: add `ledger-<N>` to the `clippy` and `test` feature matrices in `.github/workflows/ci.yml` so CI runs `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` for every feature combination (`--no-default-features`, each version alone, and all versions together), and `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked`. Commit the updated `Cargo.lock`.
-7. **Update documentation**: add the new feature to the Features list and add the new version, tags, and exact upstream crate pins to the support tables in `README.md`.
-
 ## Requirements
 
 - Minimum Rust version: 1.95

@@ -49,6 +49,8 @@ mod tags;
 mod v8;
 #[cfg(feature = "ledger-9")]
 mod v9;
+#[cfg(test)]
+mod version_symmetry;
 #[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
 mod viewing_key;
 
