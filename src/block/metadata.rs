@@ -1,0 +1,1227 @@
+//! A Midnight runtime's metadata, and the extrinsics and runtime events it
+//! lets us read.
+//!
+//! SCALE, the encoding a Substrate chain uses, carries no field names and no
+//! type tags. The bytes of an extrinsic make sense only next to the metadata
+//! of the runtime that built the block: it lists every type, and so says how
+//! to read the call an extrinsic makes, and the events the runtime recorded.
+
+use frame_metadata::{RuntimeMetadata, RuntimeMetadataPrefixed};
+use parity_scale_codec::{Compact, Decode};
+use scale_info::{PortableRegistry, TypeDef, TypeDefPrimitive, form::PortableForm};
+use scale_value::{Composite, Primitive, Value, ValueDef};
+use serde_json::{Map, Value as Json};
+
+use super::{DecodeError, DecodedBlock, bounds};
+
+/// The format version of an extrinsic, in the low 6 bits of its first byte.
+const FORMAT_VERSION: u8 = 0b0011_1111;
+
+/// The kind of an extrinsic, in the top 2 bits of its first byte.
+mod kind {
+    pub const MASK: u8 = 0b1100_0000;
+    /// No signature and no transaction extensions: an inherent, or a
+    /// Midnight transaction. Formats 4 and 5.
+    pub const BARE: u8 = 0b0000_0000;
+    /// A signature, then the transaction extensions. Format 4 only.
+    pub const SIGNED: u8 = 0b1000_0000;
+    /// The version of its transaction extensions, then the extensions, and
+    /// no signature. Format 5 only.
+    pub const GENERAL: u8 = 0b0100_0000;
+}
+
+/// The runtime metadata: the types a runtime reads and writes.
+#[derive(Debug)]
+pub struct Metadata {
+    types: PortableRegistry,
+    /// The runtime's call enum, which every extrinsic carries one of.
+    call_type: u32,
+    /// What a signed extrinsic carries before its call.
+    signature: Signature,
+    /// The type of `System.Events`, the runtime events of a block, when the
+    /// metadata lists it.
+    events_type: Option<u32>,
+    /// The runtime's `spec_version` read from the `System.Version` constant,
+    /// when present in the metadata.
+    spec_version: Option<u32>,
+}
+
+/// The types of what a signed extrinsic carries before its call: who signed
+/// it, the signature, and the extra data of each signed extension.
+#[derive(Debug)]
+struct Signature {
+    address: u32,
+    signature: u32,
+    extra: u32,
+}
+
+/// What an extrinsic does: the pallet and call it names, and the call's
+/// arguments.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Call {
+    /// Pallet name as defined in the runtime metadata (e.g., `"Midnight"`).
+    pub pallet: String,
+    /// Call name within the pallet (e.g., `"send_mn_transaction"`).
+    pub name: String,
+    /// The arguments, as [`Metadata::extrinsic`] writes them.
+    pub args: Map<String, Json>,
+}
+
+impl Call {
+    /// Returns `true` if this call belongs to `pallet` and has name `name`.
+    pub fn is(&self, pallet: &str, name: &str) -> bool {
+        self.pallet == pallet && self.name == name
+    }
+}
+
+/// An extrinsic read with the runtime metadata.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Extrinsic {
+    /// Whether the extrinsic carries a signature. Midnight transactions and
+    /// the node's own inherents do not.
+    pub signed: bool,
+    /// The decoded pallet call.
+    pub call: Call,
+}
+
+/// The type of the `System.Events` storage value in a metadata version's
+/// list of pallets.
+macro_rules! events_type {
+    ($metadata:expr) => {
+        $metadata
+            .pallets
+            .iter()
+            .find(|pallet| pallet.name == "System")
+            .and_then(|pallet| pallet.storage.as_ref())
+            .and_then(|storage| storage.entries.iter().find(|entry| entry.name == "Events"))
+            .and_then(|entry| match &entry.ty {
+                frame_metadata::v14::StorageEntryType::Plain(ty) => Some(ty.id),
+                _ => None,
+            })
+    };
+}
+
+/// Extracts `System.Version.spec_version` from a metadata version's pallets,
+/// when present and decodable within [`bounds`].
+macro_rules! spec_version {
+    ($metadata:expr) => {
+        $metadata
+            .pallets
+            .iter()
+            .find(|pallet| pallet.name == "System")
+            .and_then(|pallet| {
+                pallet
+                    .constants
+                    .iter()
+                    .find(|constant| constant.name == "Version")
+            })
+            .and_then(|constant| {
+                extract_spec_version(&$metadata.types, constant.ty.id, &constant.value)
+            })
+    };
+}
+
+fn extract_spec_version(types: &PortableRegistry, ty: u32, bytes: &[u8]) -> Option<u32> {
+    bounds::check(types, ty, bytes).ok()?;
+    let mut input = bytes;
+    let value = scale_value::scale::decode_as_type(&mut input, ty, types).ok()?;
+    let ValueDef::Composite(Composite::Named(fields)) = value.value else {
+        return None;
+    };
+    fields
+        .iter()
+        .find(|(name, _)| name == "spec_version")
+        .and_then(|(_, val)| match val.value {
+            ValueDef::Primitive(Primitive::U128(v)) => u32::try_from(v).ok(),
+            _ => None,
+        })
+}
+
+pub(super) fn unreadable(what: &str, error: impl std::fmt::Display) -> DecodeError {
+    DecodeError::Malformed(format!("{what}: {error}"))
+}
+
+/// The type of the parameter called `name` of the type `id`, as metadata
+/// version 14 names the parts of an extrinsic.
+fn type_param(types: &PortableRegistry, id: u32, name: &str) -> Result<u32, DecodeError> {
+    types
+        .resolve(id)
+        .and_then(|ty| ty.type_params.iter().find(|param| param.name == name))
+        .and_then(|param| param.ty)
+        .map(|ty| ty.id)
+        .ok_or_else(|| {
+            DecodeError::Malformed(format!(
+                "the runtime metadata does not give the type of an extrinsic's {name}"
+            ))
+        })
+}
+
+/// The pallet, the variant and the variant's fields, of a value of an enum of
+/// pallets each wrapping its own enum, as the runtime's call and event enums
+/// are.
+pub(super) fn pallet_variant(value: &Value<u32>) -> Option<(&str, &str, &Composite<u32>)> {
+    let ValueDef::Variant(pallet) = &value.value else {
+        return None;
+    };
+
+    let Composite::Unnamed(inner) = &pallet.values else {
+        return None;
+    };
+
+    let ValueDef::Variant(variant) = &inner.first()?.value else {
+        return None;
+    };
+
+    Some((&pallet.name, &variant.name, &variant.values))
+}
+
+impl Metadata {
+    /// Decodes the SCALE runtime metadata bytes returned by `state_getMetadata`.
+    ///
+    /// Metadata versions 14 and 15 are supported.
+    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+        let mut input = bytes;
+        let prefixed = RuntimeMetadataPrefixed::decode(&mut input)
+            .map_err(|error| unreadable("cannot read the runtime metadata", error))?;
+
+        match prefixed.1 {
+            RuntimeMetadata::V14(metadata) => {
+                // Version 14 names the parts of an extrinsic only as the
+                // parameters of the extrinsic's type.
+                let spec_version = spec_version!(metadata);
+                let events_type = events_type!(metadata);
+                let types = metadata.types;
+                let extrinsic = metadata.extrinsic.ty.id;
+
+                Ok(Self {
+                    events_type,
+                    spec_version,
+                    call_type: type_param(&types, extrinsic, "Call")?,
+                    signature: Signature {
+                        address: type_param(&types, extrinsic, "Address")?,
+                        signature: type_param(&types, extrinsic, "Signature")?,
+                        extra: type_param(&types, extrinsic, "Extra")?,
+                    },
+                    types,
+                })
+            }
+            RuntimeMetadata::V15(metadata) => {
+                let spec_version = spec_version!(metadata);
+                let events_type = events_type!(metadata);
+                Ok(Self {
+                    events_type,
+                    spec_version,
+                    call_type: metadata.extrinsic.call_ty.id,
+                    signature: Signature {
+                        address: metadata.extrinsic.address_ty.id,
+                        signature: metadata.extrinsic.signature_ty.id,
+                        extra: metadata.extrinsic.extra_ty.id,
+                    },
+                    types: metadata.types,
+                })
+            }
+            other => Err(DecodeError::Malformed(format!(
+                "the runtime metadata is version {}; only versions 14 and 15 are supported",
+                other.version()
+            ))),
+        }
+    }
+
+    /// Returns the runtime `spec_version` declared by `System.Version` in this
+    /// metadata, if present.
+    pub fn spec_version(&self) -> Option<u32> {
+        self.spec_version
+    }
+
+    /// Decodes a complete SCALE-encoded Midnight block using this runtime
+    /// metadata.
+    ///
+    /// Equivalent to [`super::read_block`].
+    pub fn decode_block(&self, bytes: &[u8]) -> Result<DecodedBlock, DecodeError> {
+        super::read_block(bytes, self)
+    }
+
+    /// Reads an extrinsic as a block holds it: its compact length, then the
+    /// extrinsic body.
+    ///
+    /// The call's arguments, like a runtime event's fields, are always an
+    /// object: named ones by their names, unnamed ones by their place from
+    /// `"0"`, and none at all an empty object. Each value is rendered as JSON:
+    ///
+    /// - bytes, as a list or a fixed array of `u8`, are lowercase hex;
+    /// - integers of up to 32 bits are numbers, wider ones are decimal text;
+    ///   a compact integer goes by the width of its type;
+    /// - an `Option` is `null` or its value;
+    /// - an enum variant without fields is its name, otherwise an object
+    ///   with its name as the only key;
+    /// - a struct with named fields is an object, one with a single unnamed
+    ///   field is that field, one with several is a list;
+    /// - lists, arrays and tuples are lists.
+    pub fn extrinsic(&self, bytes: &[u8]) -> Result<Extrinsic, DecodeError> {
+        let mut input = bytes;
+
+        let length = Compact::<u32>::decode(&mut input)
+            .map_err(|error| unreadable("an extrinsic has no length", error))?;
+
+        if length.0 as usize != input.len() {
+            return Err(DecodeError::Malformed(format!(
+                "an extrinsic says it is {} bytes long, but it is {}",
+                length.0,
+                input.len()
+            )));
+        }
+
+        let (&first, rest) = input
+            .split_first()
+            .ok_or_else(|| DecodeError::Malformed("an extrinsic is empty".into()))?;
+        input = rest;
+
+        // The first byte is the extrinsic's kind, then its format version.
+        // Formats 4 and 5 write a bare extrinsic the same way: that byte,
+        // then the call. Format 4 puts a signature and the transaction
+        // extensions before the call of a signed one.
+        let signed = match (first & kind::MASK, first & FORMAT_VERSION) {
+            (kind::BARE, 4 | 5) => false,
+            (kind::SIGNED, 4) => {
+                for (part, ty) in [
+                    ("signer", self.signature.address),
+                    ("signature", self.signature.signature),
+                    ("signed extensions", self.signature.extra),
+                ] {
+                    self.value(&mut input, ty).map_err(|error| {
+                        unreadable(&format!("cannot read an extrinsic's {part}"), error)
+                    })?;
+                }
+
+                true
+            }
+            // Format 5 puts the version of the transaction extensions, then
+            // their data, before the call of a general extrinsic. Metadata
+            // versions 14 and 15 list one set of extensions and do not say
+            // which version it is, so its data cannot be read for sure.
+            (kind::GENERAL, 5) => {
+                return Err(DecodeError::Malformed(
+                    "a general extrinsic, not supported yet: its transaction extensions \
+                     cannot be read with metadata version 14 or 15"
+                        .into(),
+                ));
+            }
+            _ => {
+                return Err(DecodeError::Malformed(format!(
+                    "an extrinsic starts with {first:#04x}, which is not a supported extrinsic \
+                     format: bare in format 4 or 5, or signed in format 4"
+                )));
+            }
+        };
+
+        let call = self.last_value(input, self.call_type, "an extrinsic's call")?;
+
+        Ok(Extrinsic {
+            signed,
+            call: self.call(call)?,
+        })
+    }
+
+    pub(super) fn events_type(&self) -> Option<u32> {
+        self.events_type
+    }
+
+    /// Reads a value of type `ty` from the start of `input`, and moves `input`
+    /// past it. The bytes are checked against [`bounds`] first, so that
+    /// `scale-value` neither allocates for a length the bytes cannot hold nor
+    /// nests deep enough to overflow the stack.
+    ///
+    /// Values nested deeper than 64 levels (never seen in normal Midnight
+    /// blocks, only near [`bounds::MAX_DEPTH`]) are decoded on a scoped thread
+    /// with an 8 MiB stack so unoptimized debug builds cannot overflow a 2 MiB
+    /// caller stack inside `scale-decode`.
+    pub(super) fn value(&self, input: &mut &[u8], ty: u32) -> Result<Value<u32>, DecodeError> {
+        const INLINE_MAX_DEPTH: usize = 64;
+        const DEEP_DECODE_STACK: usize = 8 * 1024 * 1024;
+
+        let depth = bounds::check_with_depth(&self.types, ty, input)?;
+
+        if depth <= INLINE_MAX_DEPTH {
+            return scale_value::scale::decode_as_type(input, ty, &self.types)
+                .map_err(|error| DecodeError::Malformed(error.to_string()));
+        }
+
+        let types = &self.types;
+        let mut cursor = *input;
+        let result = std::thread::scope(|scope| {
+            let handle = std::thread::Builder::new()
+                .name("midnight-scale-decode".into())
+                .stack_size(DEEP_DECODE_STACK)
+                .spawn_scoped(scope, || {
+                    let decoded = scale_value::scale::decode_as_type(&mut cursor, ty, types)
+                        .map_err(|error| DecodeError::Malformed(error.to_string()));
+                    (decoded, cursor)
+                })
+                .map_err(|error| {
+                    DecodeError::Malformed(format!("could not start decode thread: {error}"))
+                })?;
+
+            handle.join().map_err(|_| {
+                DecodeError::Malformed("scale decoder panicked on deeply nested value".into())
+            })
+        })?;
+
+        *input = result.1;
+        result.0
+    }
+
+    /// Reads a value of type `ty` that takes all of `input`. `what` names the
+    /// value in errors.
+    pub(super) fn last_value(
+        &self,
+        mut input: &[u8],
+        ty: u32,
+        what: &str,
+    ) -> Result<Value<u32>, DecodeError> {
+        let value = self
+            .value(&mut input, ty)
+            .map_err(|error| unreadable(&format!("cannot read {what}"), error))?;
+
+        if !input.is_empty() {
+            return Err(DecodeError::Malformed(format!(
+                "{} bytes are left over after {what}",
+                input.len()
+            )));
+        }
+
+        Ok(value)
+    }
+
+    /// The call in a value of the runtime's call enum: an enum of pallets,
+    /// each wrapping that pallet's own enum of calls.
+    fn call(&self, value: Value<u32>) -> Result<Call, DecodeError> {
+        let (pallet, name, args) = pallet_variant(&value).ok_or_else(|| {
+            DecodeError::Malformed("an extrinsic's call is not a pallet's call".into())
+        })?;
+
+        Ok(Call {
+            pallet: pallet.to_owned(),
+            name: name.to_owned(),
+            args: self.by_name(args),
+        })
+    }
+
+    /// The fields of a call or a runtime event as an object, as
+    /// [`Metadata::extrinsic`] describes: named fields by their names,
+    /// unnamed ones by their place, from `"0"`.
+    pub(super) fn by_name(&self, fields: &Composite<u32>) -> Map<String, Json> {
+        let mut out = Map::new();
+        match fields {
+            Composite::Named(fields) => {
+                for (name, value) in fields {
+                    out.insert(name.clone(), self.json(value));
+                }
+            }
+            Composite::Unnamed(fields) => {
+                for (i, value) in fields.iter().enumerate() {
+                    out.insert(i.to_string(), self.json(value));
+                }
+            }
+        }
+        out
+    }
+
+    fn type_def(&self, id: u32) -> Option<&TypeDef<PortableForm>> {
+        self.types.resolve(id).map(|ty| &ty.type_def)
+    }
+
+    /// A decoded value as JSON, as [`Metadata::extrinsic`] describes.
+    fn json(&self, value: &Value<u32>) -> Json {
+        match &value.value {
+            ValueDef::Primitive(primitive) => self.primitive(primitive, value.context),
+            ValueDef::BitSequence(bits) => {
+                Json::String(bits.iter().map(|bit| if bit { '1' } else { '0' }).collect())
+            }
+            ValueDef::Variant(variant) => {
+                if self.is_option(value.context) {
+                    return match variant.name.as_str() {
+                        "None" => Json::Null,
+                        _ => self.fields(&variant.values),
+                    };
+                }
+
+                if variant.values.is_empty() {
+                    Json::String(variant.name.clone())
+                } else {
+                    let mut map = Map::with_capacity(1);
+                    map.insert(variant.name.clone(), self.fields(&variant.values));
+                    Json::Object(map)
+                }
+            }
+            ValueDef::Composite(composite) => match self.type_def(value.context) {
+                Some(TypeDef::Sequence(_) | TypeDef::Array(_) | TypeDef::Tuple(_)) => {
+                    let Composite::Unnamed(items) = composite else {
+                        return self.fields(composite);
+                    };
+
+                    match self.bytes(value.context, items) {
+                        Some(bytes) => Json::String(hex::encode(bytes)),
+                        None => {
+                            let mut arr = Vec::with_capacity(items.len());
+                            for item in items {
+                                arr.push(self.json(item));
+                            }
+                            Json::Array(arr)
+                        }
+                    }
+                }
+                _ => self.fields(composite),
+            },
+        }
+    }
+
+    /// The fields of a struct or of an enum variant inside a value.
+    fn fields(&self, composite: &Composite<u32>) -> Json {
+        match composite {
+            Composite::Named(fields) => {
+                let mut map = Map::new();
+                for (name, value) in fields {
+                    map.insert(name.clone(), self.json(value));
+                }
+                Json::Object(map)
+            }
+            Composite::Unnamed(values) => match values.as_slice() {
+                [] => Json::Null,
+                [only] => self.json(only),
+                many => {
+                    let mut arr = Vec::with_capacity(many.len());
+                    for value in many {
+                        arr.push(self.json(value));
+                    }
+                    Json::Array(arr)
+                }
+            },
+        }
+    }
+
+    /// The bytes of a list, when the list's type is a list or array of `u8`.
+    pub(super) fn bytes(&self, list_type: u32, items: &[Value<u32>]) -> Option<Vec<u8>> {
+        let element = match self.type_def(list_type)? {
+            TypeDef::Sequence(sequence) => sequence.type_param.id,
+            TypeDef::Array(array) => array.type_param.id,
+            _ => return None,
+        };
+
+        if !matches!(
+            self.type_def(element)?,
+            TypeDef::Primitive(TypeDefPrimitive::U8)
+        ) {
+            return None;
+        }
+
+        items
+            .iter()
+            .map(|item| match item.value {
+                ValueDef::Primitive(Primitive::U128(byte)) => u8::try_from(byte).ok(),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn is_option(&self, id: u32) -> bool {
+        self.types
+            .resolve(id)
+            .is_some_and(|ty| ty.path.segments == ["Option"])
+    }
+
+    /// Whether an integer type has at most 32 bits, so that it is written as a
+    /// JSON number that any JSON reader reads exactly.
+    fn fits_a_json_number(&self, id: u32) -> bool {
+        use TypeDefPrimitive::*;
+
+        match self.type_def(id) {
+            Some(TypeDef::Compact(compact)) => self.fits_a_json_number(compact.type_param.id),
+            Some(TypeDef::Primitive(U8 | U16 | U32 | I8 | I16 | I32)) => true,
+            _ => false,
+        }
+    }
+
+    fn primitive(&self, primitive: &Primitive, type_id: u32) -> Json {
+        match primitive {
+            Primitive::Bool(value) => Json::Bool(*value),
+            Primitive::Char(value) => Json::String(value.to_string()),
+            Primitive::String(value) => Json::String(value.clone()),
+            Primitive::U128(value) => match u64::try_from(*value) {
+                Ok(small) if self.fits_a_json_number(type_id) => Json::from(small),
+                _ => Json::String(value.to_string()),
+            },
+            Primitive::I128(value) => match i64::try_from(*value) {
+                Ok(small) if self.fits_a_json_number(type_id) => Json::from(small),
+                _ => Json::String(value.to_string()),
+            },
+            Primitive::U256(bytes) | Primitive::I256(bytes) => Json::String(hex::encode(bytes)),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn from_test_parts(
+        types: PortableRegistry,
+        call_type: u32,
+        events_type: Option<u32>,
+        spec_version: Option<u32>,
+    ) -> Self {
+        Self {
+            types,
+            call_type,
+            signature: Signature {
+                address: call_type,
+                signature: call_type,
+                extra: call_type,
+            },
+            events_type,
+            spec_version,
+        }
+    }
+}
+
+/// Fixtures and helpers shared by the metadata and events unit tests.
+#[cfg(test)]
+pub(super) mod tests {
+    use parity_scale_codec::Encode;
+    use scale_info::build::{Fields, Variants};
+    use scale_info::{Path, PortableRegistryBuilder, Type};
+    use serde_json::{Value as Json, json};
+
+    use super::*;
+    use crate::block::{Block, parse_hash};
+
+    /// The metadata of the Midnight preprod runtime, spec version 2001100.
+    pub(in crate::block) fn preprod_metadata() -> Metadata {
+        let hex_str = include_str!("../../tests/fixtures/preprod_metadata.hex");
+        let bytes = hex::decode(hex_str.trim().trim_start_matches("0x")).unwrap();
+
+        Metadata::decode(&bytes).unwrap()
+    }
+
+    /// The fixture entry of the preprod block at `height`.
+    pub(in crate::block) fn fixture(height: u64) -> Json {
+        let blocks: Vec<Json> =
+            serde_json::from_str(include_str!("../../tests/fixtures/preprod_blocks.json")).unwrap();
+
+        blocks
+            .into_iter()
+            .find(|block| block["height"] == height)
+            .unwrap()
+    }
+
+    /// The value of `System.Events` in the state of the preprod block at
+    /// `height`, as a preprod node gives it.
+    pub(in crate::block) fn preprod_events(height: u64) -> Vec<u8> {
+        hex::decode(
+            fixture(height)["events"]
+                .as_str()
+                .unwrap()
+                .trim_start_matches("0x"),
+        )
+        .unwrap()
+    }
+
+    /// The preprod block at `height`, as the chain stores it.
+    pub(in crate::block) fn raw(height: u64) -> Vec<u8> {
+        hex::decode(fixture(height)["raw"].as_str().unwrap()).unwrap()
+    }
+
+    pub(in crate::block) fn hash(height: u64) -> [u8; 32] {
+        parse_hash(fixture(height)["hash"].as_str().unwrap()).unwrap()
+    }
+
+    fn calls(height: u64) -> Vec<Extrinsic> {
+        let metadata = preprod_metadata();
+        let block = Block::decode(&raw(height)).unwrap();
+
+        block
+            .extrinsics
+            .iter()
+            .map(|extrinsic| metadata.extrinsic(extrinsic).unwrap())
+            .collect()
+    }
+
+    fn names(extrinsics: &[Extrinsic]) -> Vec<String> {
+        extrinsics
+            .iter()
+            .map(|extrinsic| format!("{}.{}", extrinsic.call.pallet, extrinsic.call.name))
+            .collect()
+    }
+
+    #[test]
+    fn preprod_metadata_exposes_its_spec_version() {
+        assert_eq!(preprod_metadata().spec_version(), Some(2_001_100));
+    }
+
+    #[test]
+    fn a_real_block_reads_back_its_header() {
+        let block = Block::decode(&raw(3_379_902)).unwrap();
+        let header = &block.header;
+
+        assert_eq!(header.number, 3_379_902);
+        assert_eq!(header.hash(), hash(3_379_902));
+        assert_eq!(header.parent_hash, hash(3_379_901));
+        assert_eq!(
+            hex::encode(header.state_root),
+            "75af5c4a040769291d800cf943ddeca5c6f30bf32ca8bf6bc712869c12d08b05"
+        );
+        assert_eq!(
+            hex::encode(header.extrinsics_root),
+            "b1685348db4e2d44e6344309f61adac51aba2a621584e52e746f6f089c9ec23f"
+        );
+        assert_eq!(header.runtime_version(), Some(2_001_100));
+        assert_eq!(block.extrinsics.len(), 4);
+    }
+
+    #[test]
+    fn every_fixture_block_reads_back_to_the_same_bytes() {
+        for height in 3_379_899..=3_379_903 {
+            let block = Block::decode(&raw(height)).unwrap();
+
+            assert_eq!(block.hash(), hash(height), "height {height}");
+            assert_eq!(block.encode(), raw(height), "height {height}");
+        }
+    }
+
+    #[test]
+    fn a_real_block_s_extrinsics_read_as_their_calls() {
+        let extrinsics = calls(3_379_902);
+        let names = names(&extrinsics);
+
+        assert_eq!(names.len(), 4, "{names:?}");
+        assert_eq!(names[0], "Timestamp.set");
+        assert_eq!(names[3], "Midnight.send_mn_transaction");
+        assert!(extrinsics.iter().all(|extrinsic| !extrinsic.signed));
+    }
+
+    #[test]
+    fn the_timestamp_is_the_aura_slot_times_the_slot_duration() {
+        let now = 0x11d3_72bc_u64 * 6000;
+
+        let extrinsics = calls(3_379_902);
+
+        assert_eq!(extrinsics[0].call.args["now"], json!(now.to_string()));
+    }
+
+    #[test]
+    fn a_midnight_transaction_is_its_bytes_in_hex() {
+        let extrinsics = calls(3_379_902);
+        let transaction = extrinsics[3].call.args["midnight_tx"].as_str().unwrap();
+
+        assert!(
+            transaction.starts_with(&hex::encode("midnight:transaction[v12]")),
+            "{}",
+            &transaction[..80]
+        );
+    }
+
+    #[test]
+    fn every_fixture_block_s_extrinsics_read() {
+        for height in 3_379_899..=3_379_903 {
+            let extrinsics = calls(height);
+
+            assert_eq!(names(&extrinsics)[0], "Timestamp.set", "height {height}");
+        }
+    }
+
+    /// The Timestamp.set extrinsic of block 3379902, in format 4 and signed.
+    fn signed_timestamp() -> Vec<u8> {
+        let unsigned = Block::decode(&raw(3_379_902)).unwrap().extrinsics.remove(0);
+        let call = &unsigned[2..];
+
+        let mut body = vec![0x84];
+        body.push(0x00);
+        body.extend([0x11; 32]);
+        body.push(0x01);
+        body.extend([0x22; 64]);
+        body.extend(signed_extensions());
+        body.extend_from_slice(call);
+
+        let mut extrinsic = vec![];
+        Compact(body.len() as u32).encode_to(&mut extrinsic);
+        extrinsic.extend(body);
+        extrinsic
+    }
+
+    fn signed_extensions() -> Vec<u8> {
+        let metadata = preprod_metadata();
+        let extra = metadata.types.resolve(metadata.signature.extra).unwrap();
+
+        let TypeDef::Tuple(extensions) = &extra.type_def else {
+            panic!("the extra data is not a tuple: {:?}", extra.type_def);
+        };
+
+        extensions
+            .fields
+            .iter()
+            .map(|field| {
+                let ty = metadata.types.resolve(field.id).unwrap();
+                let name = ty.path.segments.last().unwrap().as_str();
+
+                match name {
+                    "CheckMortality" | "CheckNonce" => vec![0x00],
+                    "AuthorizeCall" | "CheckNonZeroSender" | "CheckSpecVersion"
+                    | "CheckTxVersion" | "CheckGenesis" | "CheckWeight" | "CheckCallFilter"
+                    | "CheckThrottle" | "WeightReclaim" => vec![],
+                    other => panic!("a signed extension the test does not know: {other}"),
+                }
+            })
+            .collect::<Vec<_>>()
+            .concat()
+    }
+
+    #[test]
+    fn a_signed_extrinsic_reads_as_its_call_and_says_it_is_signed() {
+        let extrinsic = preprod_metadata().extrinsic(&signed_timestamp()).unwrap();
+
+        assert!(extrinsic.signed);
+        assert_eq!(extrinsic.call.pallet, "Timestamp");
+        assert_eq!(extrinsic.call.name, "set");
+        assert_eq!(
+            extrinsic.call.args["now"],
+            json!((0x11d3_72bc_u64 * 6000).to_string())
+        );
+    }
+
+    #[test]
+    fn an_extrinsic_with_the_wrong_length_is_an_error() {
+        let mut extrinsic = Block::decode(&raw(3_379_902)).unwrap().extrinsics.remove(0);
+        extrinsic.push(0);
+
+        let error = preprod_metadata().extrinsic(&extrinsic).unwrap_err();
+
+        assert!(error.to_string().contains("long"), "{error}");
+    }
+
+    #[test]
+    fn an_extrinsic_of_an_unknown_format_is_an_error() {
+        let error = preprod_metadata()
+            .extrinsic(&[0x08, 0x03, 0x00])
+            .unwrap_err();
+
+        assert!(error.to_string().contains("0x03"), "{error}");
+    }
+
+    fn timestamp_starting_with(first: u8) -> Vec<u8> {
+        let mut extrinsic = Block::decode(&raw(3_379_902)).unwrap().extrinsics.remove(0);
+        assert_eq!(extrinsic[1], 0x05);
+        extrinsic[1] = first;
+        extrinsic
+    }
+
+    #[test]
+    fn a_bare_extrinsic_of_format_4_reads_as_its_call() {
+        let extrinsic = preprod_metadata()
+            .extrinsic(&timestamp_starting_with(0x04))
+            .unwrap();
+
+        assert!(!extrinsic.signed);
+        assert_eq!(extrinsic.call.name, "set");
+    }
+
+    #[test]
+    fn a_general_extrinsic_is_refused_as_not_supported_yet() {
+        let mut extrinsic = vec![0x45, 0x00];
+        extrinsic.extend_from_slice(&timestamp_starting_with(0x05)[2..]);
+
+        let mut prefixed = vec![];
+        Compact(extrinsic.len() as u32).encode_to(&mut prefixed);
+        prefixed.extend(extrinsic);
+
+        let error = preprod_metadata().extrinsic(&prefixed).unwrap_err();
+
+        assert!(
+            error
+                .to_string()
+                .contains("general extrinsic, not supported yet"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn kinds_that_do_not_go_with_their_format_are_an_error() {
+        for first in [0x85, 0x44, 0xc4] {
+            let error = preprod_metadata()
+                .extrinsic(&timestamp_starting_with(first))
+                .unwrap_err();
+
+            assert!(
+                error.to_string().contains(&format!("{first:#04x}")),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_call_cut_short_is_an_error() {
+        let extrinsic = Block::decode(&raw(3_379_902)).unwrap().extrinsics.remove(3);
+
+        let mut input = &extrinsic[..];
+        let length = Compact::<u32>::decode(&mut input).unwrap().0;
+        let mut short = vec![];
+        Compact(length - 10).encode_to(&mut short);
+        short.extend_from_slice(&input[..input.len() - 10]);
+
+        assert!(preprod_metadata().extrinsic(&short).is_err());
+    }
+
+    fn send_mn_transaction_claiming(length: &[u8]) -> Vec<u8> {
+        let mut body = vec![0x04, 0x05, 0x00];
+        body.extend_from_slice(length);
+
+        let mut extrinsic = vec![];
+        Compact(body.len() as u32).encode_to(&mut extrinsic);
+        extrinsic.extend(body);
+        extrinsic
+    }
+
+    #[test]
+    fn a_list_length_past_any_memory_is_an_error_not_a_panic() {
+        let extrinsic = send_mn_transaction_claiming(&hex::decode("13ffffffffffffff0f").unwrap());
+        assert_eq!(extrinsic.len(), 13, "12 bytes and their length");
+
+        let error = preprod_metadata().extrinsic(&extrinsic).unwrap_err();
+
+        assert!(error.to_string().contains("bytes are left"), "{error}");
+    }
+
+    #[test]
+    fn a_list_length_near_2_pow_32_is_an_error_not_an_allocation() {
+        let extrinsic = send_mn_transaction_claiming(&[0x03, 0xff, 0xff, 0xff, 0xff]);
+
+        let error = preprod_metadata().extrinsic(&extrinsic).unwrap_err();
+
+        assert!(error.to_string().contains("4294967295"), "{error}");
+    }
+
+    fn named(
+        name: &str,
+    ) -> scale_info::build::TypeBuilder<PortableForm, scale_info::build::state::PathAssigned> {
+        Type::builder_portable().path(Path::from_segments_unchecked([name.to_owned()]))
+    }
+
+    fn hand_made(call: impl FnOnce(&mut PortableRegistryBuilder, u32)) -> Metadata {
+        let mut types = PortableRegistryBuilder::new();
+
+        let runtime_call = types.next_type_id();
+        let utility_call = runtime_call + 1;
+
+        types.register_type(named("RuntimeCall").variant(Variants::new().variant(
+            "Utility".into(),
+            |variant| {
+                variant
+                    .index(0)
+                    .fields(Fields::unnamed().field_portable(|field| field.ty(utility_call)))
+            },
+        )));
+        call(&mut types, runtime_call);
+
+        Metadata::from_test_parts(types.finish(), runtime_call, None, None)
+    }
+
+    fn nesting_metadata() -> Metadata {
+        hand_made(|types, runtime_call| {
+            types.register_type(
+                named("Call").variant(
+                    Variants::new()
+                        .variant("nest".into(), |variant| {
+                            variant.index(0).fields(
+                                Fields::named().field_portable(|field| {
+                                    field.name("call".into()).ty(runtime_call)
+                                }),
+                            )
+                        })
+                        .variant_unit("leaf".into(), 1),
+                ),
+            );
+        })
+    }
+
+    fn nested_call(levels: usize) -> Vec<u8> {
+        let mut body = vec![0x04];
+        body.extend([0x00, 0x00].repeat(levels));
+        body.extend([0x00, 0x01]);
+
+        let mut extrinsic = vec![];
+        Compact(body.len() as u32).encode_to(&mut extrinsic);
+        extrinsic.extend(body);
+        extrinsic
+    }
+
+    /// Runs `read` on a thread with 2 MiB of stack.
+    pub(in crate::block) fn on_a_default_stack<T: Send + 'static>(
+        read: impl FnOnce() -> T + Send + 'static,
+    ) -> T {
+        std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(read)
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_call_nested_in_itself_too_deep_is_an_error_not_a_stack_overflow() {
+        let error =
+            on_a_default_stack(|| nesting_metadata().extrinsic(&nested_call(100_000))).unwrap_err();
+
+        assert!(error.to_string().contains("256 levels"), "{error}");
+    }
+
+    #[test]
+    fn a_call_nested_up_to_the_limit_reads_on_a_default_stack() {
+        let read = on_a_default_stack(|| nesting_metadata().extrinsic(&nested_call(127)));
+
+        let mut args = &read.unwrap().call.args;
+        let mut levels = 0;
+
+        while let Some(inner) = args.get("call") {
+            levels += 1;
+            args = inner["Utility"]["nest"].as_object().unwrap_or(args);
+
+            if inner["Utility"] == json!("leaf") {
+                break;
+            }
+        }
+
+        assert_eq!(levels, 127);
+
+        let error = nesting_metadata().extrinsic(&nested_call(128)).unwrap_err();
+        assert!(error.to_string().contains("256 levels"), "{error}");
+    }
+
+    #[test]
+    fn a_type_whose_only_field_is_itself_is_an_error_not_a_loop() {
+        let metadata = hand_made(|types, _| {
+            let call = types.next_type_id();
+            let looping = call + 1;
+
+            types.register_type(named("Call").variant(Variants::new().variant(
+                "call".into(),
+                |variant| {
+                    variant.index(0).fields(
+                        Fields::named().field_portable(|field| field.name("x".into()).ty(looping)),
+                    )
+                },
+            )));
+            types.register_type(
+                named("Loop")
+                    .composite(Fields::unnamed().field_portable(|field| field.ty(looping))),
+            );
+        });
+
+        let error =
+            on_a_default_stack(move || metadata.extrinsic(&[0x0c, 0x04, 0x00, 0x00])).unwrap_err();
+
+        assert!(error.to_string().contains("256 levels"), "{error}");
+    }
+
+    #[test]
+    fn arrays_of_arrays_of_nothing_are_an_error_not_billions_of_values() {
+        let metadata = hand_made(|types, _| {
+            let call = types.next_type_id();
+            let outer = call + 1;
+
+            types.register_type(named("Call").variant(Variants::new().variant(
+                "call".into(),
+                |variant| {
+                    variant.index(0).fields(
+                        Fields::named().field_portable(|field| field.name("x".into()).ty(outer)),
+                    )
+                },
+            )));
+
+            let unit = outer + 3;
+            for (id, inner) in [
+                (outer, outer + 1),
+                (outer + 1, outer + 2),
+                (outer + 2, unit),
+            ] {
+                let registered = types.register_type(Type::new(
+                    Path::default(),
+                    vec![],
+                    scale_info::TypeDefArray::new(1000, inner.into()),
+                    vec![],
+                ));
+                assert_eq!(registered, id);
+            }
+            types.register_type(Type::new(
+                Path::default(),
+                vec![],
+                scale_info::TypeDefTuple::new_portable(vec![]),
+                vec![],
+            ));
+        });
+
+        let mut body = vec![0x04, 0x00, 0x00];
+        body.extend([0; 1000]);
+        let mut extrinsic = vec![];
+        Compact(body.len() as u32).encode_to(&mut extrinsic);
+        extrinsic.extend(body);
+
+        let error = metadata.extrinsic(&extrinsic).unwrap_err();
+
+        assert!(error.to_string().contains("values"), "{error}");
+    }
+
+    fn unsigned(call: &[u8]) -> Vec<u8> {
+        let mut extrinsic = vec![];
+        Compact(call.len() as u32 + 1).encode_to(&mut extrinsic);
+        extrinsic.push(0x04);
+        extrinsic.extend_from_slice(call);
+        extrinsic
+    }
+
+    #[test]
+    fn a_call_s_unnamed_arguments_are_an_object_of_them_by_place() {
+        let metadata = hand_made(|types, _| {
+            let call = types.next_type_id();
+            let number = call + 1;
+
+            types.register_type(named("Call").variant(Variants::new().variant(
+                "pair".into(),
+                |variant| {
+                    variant.index(0).fields(
+                        Fields::unnamed()
+                            .field_portable(|field| field.ty(number))
+                            .field_portable(|field| field.ty(number)),
+                    )
+                },
+            )));
+            types.register_type(Type::new(
+                Path::default(),
+                vec![],
+                TypeDefPrimitive::U32,
+                vec![],
+            ));
+        });
+
+        let extrinsic = metadata
+            .extrinsic(&unsigned(&[0x00, 0x00, 1, 0, 0, 0, 2, 0, 0, 0]))
+            .unwrap();
+
+        assert_eq!(json!(extrinsic.call.args), json!({ "0": 1, "1": 2 }));
+    }
+
+    #[test]
+    fn a_call_without_arguments_has_an_empty_object_of_them() {
+        let extrinsic = nesting_metadata()
+            .extrinsic(&unsigned(&[0x00, 0x01]))
+            .unwrap();
+
+        assert_eq!(extrinsic.call.name, "leaf");
+        assert_eq!(json!(extrinsic.call.args), json!({}));
+    }
+
+    fn arrays_of_empty_tuples(outer: u32, inner: u32) -> Metadata {
+        hand_made(|types, _| {
+            let call = types.next_type_id();
+            let argument = call + 1;
+
+            types.register_type(named("Call").variant(Variants::new().variant(
+                "call".into(),
+                |variant| {
+                    variant.index(0).fields(
+                        Fields::named().field_portable(|field| field.name("x".into()).ty(argument)),
+                    )
+                },
+            )));
+
+            for (len, item) in [(outer, argument + 1), (inner, argument + 2)] {
+                types.register_type(Type::new(
+                    Path::default(),
+                    vec![],
+                    scale_info::TypeDefArray::new(len, item.into()),
+                    vec![],
+                ));
+            }
+            types.register_type(Type::new(
+                Path::default(),
+                vec![],
+                scale_info::TypeDefTuple::new_portable(vec![]),
+                vec![],
+            ));
+        })
+    }
+
+    #[test]
+    fn many_values_that_take_no_bytes_are_refused_whatever_the_bytes_after_them() {
+        let mut call = vec![0x00, 0x00];
+        call.extend([0; 10_000]);
+
+        let error = arrays_of_empty_tuples(10_000, 7)
+            .extrinsic(&unsigned(&call))
+            .unwrap_err();
+
+        assert!(error.to_string().contains("take no bytes"), "{error}");
+    }
+
+    #[test]
+    fn integers_of_64_bits_are_decimal_text_and_narrower_ones_numbers() {
+        use scale_info::TypeDefCompact;
+
+        let metadata = hand_made(|types, _| {
+            let call = types.next_type_id();
+            let [u8_, u32_, u64_, i64_, compact_u32, compact_u64] =
+                [1, 2, 3, 4, 5, 6].map(|i| call + i);
+
+            types.register_type(named("Call").variant(Variants::new().variant(
+                "call".into(),
+                |variant| {
+                    let mut fields = Fields::unnamed();
+                    for ty in [u8_, u32_, u64_, i64_, compact_u32, compact_u64] {
+                        fields = fields.field_portable(|field| field.ty(ty));
+                    }
+                    variant.index(0).fields(fields)
+                },
+            )));
+
+            for primitive in [
+                TypeDefPrimitive::U8,
+                TypeDefPrimitive::U32,
+                TypeDefPrimitive::U64,
+                TypeDefPrimitive::I64,
+            ] {
+                types.register_type(Type::new(Path::default(), vec![], primitive, vec![]));
+            }
+            for inner in [u32_, u64_] {
+                types.register_type(Type::new(
+                    Path::default(),
+                    vec![],
+                    TypeDefCompact::new(inner.into()),
+                    vec![],
+                ));
+            }
+        });
+
+        let big = (1u64 << 53) + 1;
+
+        let mut call = vec![0x00, 0x00, 3];
+        call.extend(7u32.to_le_bytes());
+        call.extend(big.to_le_bytes());
+        call.extend((-5i64).to_le_bytes());
+        Compact(9u32).encode_to(&mut call);
+        Compact(big).encode_to(&mut call);
+
+        let extrinsic = metadata.extrinsic(&unsigned(&call)).unwrap();
+
+        assert_eq!(
+            json!(extrinsic.call.args),
+            json!({
+                "0": 3,
+                "1": 7,
+                "2": big.to_string(),
+                "3": "-5",
+                "4": 9,
+                "5": big.to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn bytes_that_are_not_metadata_are_an_error() {
+        let error = Metadata::decode(b"not metadata").err().unwrap();
+
+        assert!(error.to_string().contains("metadata"), "{error}");
+    }
+}

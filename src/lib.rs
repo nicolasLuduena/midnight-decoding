@@ -42,6 +42,8 @@ use std::fmt;
 
 use sha2::{Digest, Sha256};
 
+#[cfg(feature = "block")]
+pub mod block;
 #[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
 pub mod typed;
 
