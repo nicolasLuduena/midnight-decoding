@@ -21,12 +21,13 @@ pub const DEFAULT_MAX_ITEMS: usize = 10_000;
 /// Default maximum bytes hashed across contract deployments in a single
 /// transaction: 4 MiB.
 ///
-/// Covers hashing each deployment's full tagged serialization to compute its
-/// contract address. Serializing deployments' initial states is bounded
-/// separately by the same byte budget, so each deployment's state is not
-/// counted twice against this limit. Deployments that share state store it
-/// once in the transaction but each writes it in full, so this cap bounds
-/// total deployment work and output size.
+/// Applied to two separate budgets of this size: one for hashing each
+/// deployment's full tagged serialization to compute its contract address, and
+/// a second for serializing deployments' initial states. Because the two
+/// budgets are tracked independently, total deployment hashing and
+/// initial-state serialization work can reach twice this number. Deployments
+/// that share state store it once in the transaction but each writes it in
+/// full, so this cap bounds total deployment work and output size.
 pub const DEFAULT_MAX_HASHED_BYTES: usize = DEFAULT_MAX_TRANSACTION_SIZE;
 
 /// Default maximum bytes hashed across intents in a single transaction: 4 MiB.
@@ -128,8 +129,11 @@ pub const DEFAULT_MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
 pub struct Limits {
     /// Maximum allowed length of the serialized transaction input, in bytes.
     ///
-    /// Also bounds the total bytes of contract entry point names copied across
-    /// calls and referenced across contract events.
+    /// Also applied to two separate entry-point name budgets of this size:
+    /// one for entry point names copied across contract calls and maintenance
+    /// updates, and a second for call entry point names referenced across
+    /// contract events. Because the two budgets are tracked independently,
+    /// total entry-point name work can reach twice this number.
     pub max_transaction_size: usize,
     /// Maximum total items across intents, contract actions, maintenance
     /// sub-updates, unshielded coins, shielded offers and their coins and
@@ -138,9 +142,11 @@ pub struct Limits {
     /// Maximum total bytes hashed across contract deployments in one
     /// transaction to compute deployment addresses.
     ///
-    /// Serializing deployments' initial states is bounded separately by the
-    /// same byte budget so each deployment's state is not counted twice
-    /// against this limit.
+    /// Applied to two separate budgets of this size: one for hashing
+    /// deployments to compute their addresses, and a second for serializing
+    /// deployments' initial states. Because the two budgets are tracked
+    /// independently, total deployment hashing and initial-state serialization
+    /// work can reach twice this number.
     pub max_hashed_bytes: usize,
     /// Maximum total bytes hashed across all intents in one transaction to
     /// compute intent hashes (including the guaranteed-segment hash for
