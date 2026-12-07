@@ -182,7 +182,7 @@ pub enum ActionKind {
     Call,
     /// Deployment of a new contract.
     Deploy,
-    /// Maintenance update to a contract's verifier keys or authority.
+    /// Maintenance update to a contract's verifier keys, IR, or authority.
     Maintain,
 }
 
@@ -223,8 +223,9 @@ pub struct ContractAction {
 /// Changes declared by an [`ActionKind::Maintain`] contract action.
 ///
 /// A maintenance update applies an ordered list of operations against a
-/// contract's maintenance authority and entry-point verifier keys (for
-/// example, removing an old verifier key before inserting its replacement).
+/// contract's maintenance authority, entry-point verifier keys, and (from
+/// Ledger 9 on) entry-point IR (for example, removing an old verifier key
+/// before inserting its replacement).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MaintenanceUpdate {
     /// Monotonic maintenance counter required by the contract's current
@@ -240,6 +241,19 @@ pub struct MaintenanceUpdate {
     /// Each entry is `Some(name)` when the entry point identifier is valid
     /// UTF-8 without control characters, or `None` for non-text identifiers.
     pub verifier_keys_removed: Vec<Option<String>>,
+    /// Entry points that gain IR in this update, in update order. Each entry is
+    /// `Some(name)` when the entry point identifier is valid UTF-8 without
+    /// control characters, or `None` for non-text identifiers. IR updates exist
+    /// from Ledger 9 on and this list is always empty for Ledger 8.
+    pub ir_inserted: Vec<Option<String>>,
+    /// Entry points that lose IR in this update, in update order. Each entry is
+    /// `Some(name)` when the entry point identifier is valid UTF-8 without
+    /// control characters, or `None` for non-text identifiers. IR updates exist
+    /// from Ledger 9 on and this list is always empty for Ledger 8.
+    pub ir_removed: Vec<Option<String>>,
+    /// Number of sub-updates in this maintenance update of a kind this crate
+    /// does not recognize.
+    pub unknown_updates: u32,
 }
 
 /// An unshielded coin spent by an intent.
@@ -458,6 +472,17 @@ pub struct DustRegistration {
     /// Maximum fee in SPECK allowed to be paid from unclaimed Dust generated
     /// by this registration's backing Night.
     pub allow_fee_payment: u128,
+}
+
+/// Version-specific IR maintenance sub-update recognized by a ledger version's
+/// `map_version_specific_update` hook.
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+#[cfg_attr(not(feature = "ledger-9"), allow(dead_code))]
+pub(crate) enum MaintenanceIrUpdate<'a> {
+    /// IR inserted for the given raw entry point bytes.
+    Insert(&'a [u8]),
+    /// IR removed for the given raw entry point bytes.
+    Remove(&'a [u8]),
 }
 
 /// Converts raw entry point bytes into a string when they are valid UTF-8

@@ -728,6 +728,9 @@ fn a_constructed_deployment_and_maintenance_update_name_their_contract() {
                     replaces_authority: true,
                     verifier_keys_inserted: vec![Some("new_entry".into()), None],
                     verifier_keys_removed: vec![Some("old_entry".into())],
+                    ir_inserted: vec![],
+                    ir_removed: vec![],
+                    unknown_updates: 0,
                 }),
             },
             ContractAction {
@@ -743,6 +746,9 @@ fn a_constructed_deployment_and_maintenance_update_name_their_contract() {
                     replaces_authority: false,
                     verifier_keys_inserted: vec![],
                     verifier_keys_removed: vec![Some("retired".into())],
+                    ir_inserted: vec![],
+                    ir_removed: vec![],
+                    unknown_updates: 0,
                 }),
             },
         ]

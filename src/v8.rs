@@ -33,6 +33,7 @@ use storage::DefaultDB;
 use storage::arena::TopoSortedNodes;
 
 use crate::events::Log;
+use crate::model::MaintenanceIrUpdate;
 use crate::{LedgerVersion, Limits, Transaction};
 
 /// Signature type for Ledger 8 transactions (Schnorr only).
@@ -63,6 +64,13 @@ fn write_intent_hash_data(
     Serializable::serialize(&intent.actions, writer)?;
     Serializable::serialize(&intent.ttl, writer)?;
     Serializable::serialize(&intent.binding_commitment, writer)
+}
+
+/// Maps Ledger 8-specific maintenance sub-updates (none exist).
+fn map_version_specific_update(
+    _update: &ledger::structure::SingleUpdate,
+) -> Option<MaintenanceIrUpdate<'_>> {
+    None
 }
 
 // Shared reader body compiled once per compatible ledger version.
