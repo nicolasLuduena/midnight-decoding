@@ -1207,6 +1207,104 @@ fn coins_and_dust_actions_repeated_past_the_item_budget_are_refused() {
     }
 }
 
+fn assert_refused_message(result: &ReadResult, why: &str, context: &str) {
+    let err = match result {
+        Err(err) => err,
+        Ok(_) => panic!("{context}: expected refusal containing `{why}`, got Ok"),
+    };
+    let message = err.to_string();
+    assert!(!message.to_lowercase().contains("oura"), "{context}: {err}");
+    assert!(
+        message.contains(why),
+        "{context}: expected `{why}` in `{err:?}`"
+    );
+}
+
+#[test]
+fn shielded_outputs_repeated_past_the_item_budget_are_refused() {
+    let mut standard = real();
+    let offer = shielded(
+        Array::new(),
+        repeated(shielded_output(1), COPIES),
+        Array::new(),
+    );
+    for segment in SEGMENTS {
+        standard.fallible_coins = standard.fallible_coins.insert(segment, offer.clone());
+    }
+
+    let result = read(standard);
+    assert_refused_message(&result, TOO_MANY_ITEMS, "shielded outputs");
+}
+
+#[test]
+fn shielded_transients_repeated_past_the_item_budget_are_refused() {
+    let mut standard = real();
+    let offer = shielded(
+        Array::new(),
+        Array::new(),
+        repeated(shielded_transient(1), COPIES),
+    );
+    for segment in SEGMENTS {
+        standard.fallible_coins = standard.fallible_coins.insert(segment, offer.clone());
+    }
+
+    let result = read(standard);
+    assert_refused_message(&result, TOO_MANY_ITEMS, "shielded transients");
+}
+
+#[test]
+fn guaranteed_shielded_offer_past_the_item_budget_is_refused() {
+    let mut standard = real();
+    standard.guaranteed_coins = Some(Sp::new(shielded(
+        repeated(shielded_input(1), DEFAULT_MAX_ITEMS + 1),
+        Array::new(),
+        Array::new(),
+    )));
+
+    let result = read(standard);
+    assert_refused_message(&result, TOO_MANY_ITEMS, "guaranteed shielded offer");
+}
+
+#[test]
+fn intents_past_the_item_budget_are_refused() {
+    let mut empty_intent = real_intent();
+    empty_intent.actions = Array::new();
+    empty_intent.guaranteed_unshielded_offer = None;
+    empty_intent.fallible_unshielded_offer = None;
+    empty_intent.dust_actions = None;
+
+    let mut standard = real();
+    standard.guaranteed_coins = None;
+    standard.fallible_coins = HashMap::new();
+    standard.intents = (1u16..=10).fold(HashMap::new(), |map, segment| {
+        map.insert(segment, empty_intent.clone())
+    });
+    let tx_bytes = standard_bytes(standard);
+
+    let refused = read_transaction_with_limits(
+        &tx_bytes,
+        Limits {
+            max_items: 9,
+            ..Limits::default()
+        },
+    );
+    assert_refused_message(
+        &refused,
+        "more than 9 intents, contract actions, coins, shielded offers and Dust actions",
+        "intents",
+    );
+
+    let accepted = read_transaction_with_limits(
+        &tx_bytes,
+        Limits {
+            max_items: 10,
+            ..Limits::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(accepted.intents.len(), 10);
+}
+
 #[test]
 fn a_transaction_with_exactly_the_most_items_is_read_and_one_more_is_not() {
     let with_outputs = |count| {
