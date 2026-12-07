@@ -24,7 +24,7 @@ mod shared;
 fn written_out_node_guard_returns_limit_exceeded() {
     use midnight_decoding::typed::midnight_serialize::Serializable;
     use midnight_decoding::typed::midnight_storage_core::arena::{TopoSortedNode, TopoSortedNodes};
-    use midnight_decoding::{DEFAULT_MAX_WRITTEN_OUT_NODES, Error};
+    use midnight_decoding::{DEFAULT_MAX_WRITTEN_OUT_NODES, Error, Limits};
 
     // 25 nodes where each node references the previous one twice gives
     // 2^25 - 1 = 33,554,431 written-out nodes (> DEFAULT_MAX_WRITTEN_OUT_NODES)
@@ -54,4 +54,12 @@ fn written_out_node_guard_returns_limit_exceeded() {
     );
     assert!(!err.is_retryable());
     crate::common::assert_no_tool_name(&err);
+
+    // Raising max_written_out_nodes through decode_transaction_with_limits lets
+    // the graph past the guard into upstream deserialization (where it fails as
+    // malformed).
+    let mut limits = Limits::default();
+    limits.max_written_out_nodes = (1u64 << 25) - 1;
+    let err = typed_version::decode_transaction_with_limits(&bytes, limits).unwrap_err();
+    assert!(matches!(err, Error::Malformed(_)), "{err:?}");
 }

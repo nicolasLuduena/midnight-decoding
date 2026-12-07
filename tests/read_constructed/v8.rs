@@ -78,6 +78,12 @@ fn dummy_verifier_key() -> ledger::structure::ContractOperationVersionedVerifier
     ledger::structure::ContractOperationVersionedVerifierKey::V3(vk)
 }
 
+/// Decodes `bytes` with the default typed Ledger 8 decoder and returns its
+/// transaction hash.
+fn decode_typed_hash(bytes: &[u8]) -> Result<[u8; 32], midnight_decoding::Error> {
+    midnight_decoding::typed::v8::decode_transaction(bytes).map(|tx| tx.transaction_hash().0.0)
+}
+
 // Shared test body compiled once per ledger version.
 #[allow(clippy::duplicate_mod)]
 #[path = "shared.rs"]
