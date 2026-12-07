@@ -1,10 +1,12 @@
 //! Shielded viewing key and transaction matching across ledger versions.
 //!
 //! A Midnight shielded viewing key is the 32-byte Zswap encryption secret key.
-//! [`ViewingKey::match_transaction`] takes a version-neutral [`Transaction`]
-//! returned by [`crate::read_transaction`], dispatches to the upstream crates
-//! of [`Transaction::ledger_version`], and returns every shielded output and
-//! transient whose ciphertext the key decrypts.
+//! [`ViewingKey::match_transaction_for_owner`] decrypts the shielded outputs
+//! and transients of a [`Transaction`] returned by [`crate::read_transaction`]
+//! and keeps only coins whose decrypted details match the on-chain commitment
+//! for the owner's 32-byte coin public key. [`ViewingKey::match_transaction`]
+//! decrypts without checking the commitment, for tools that hold only a
+//! viewing key and only need to find relevant transactions.
 
 use std::fmt;
 
@@ -110,7 +112,16 @@ impl ViewingKey {
     }
 
     /// Finds every shielded output and transient in `transaction` whose
-    /// ciphertext this viewing key can decrypt.
+    /// ciphertext this viewing key can decrypt, without checking the decrypted
+    /// coin against the on-chain commitment.
+    ///
+    /// **Do not trust the returned values for accounting.** The `value`,
+    /// `token_type`, and `nonce` in each [`DecryptedCoin`] are what the sender
+    /// encrypted and are not checked against the coin on chain: a sender can
+    /// encrypt a fake value for a real output. Use this method only to decide
+    /// whether a transaction is relevant when you hold only a viewing key, and
+    /// use [`ViewingKey::match_transaction_for_owner`] (or the wallet) before
+    /// crediting any balance.
     ///
     /// Dispatches to the upstream crates of [`Transaction::ledger_version`].
     /// Decryption runs inline on the caller's thread (each `CoinCiphertext` has
@@ -159,24 +170,90 @@ impl ViewingKey {
         &self,
         transaction: &Transaction,
     ) -> Result<Vec<DecryptedCoin>, Error> {
+        self.match_with_owner(transaction, None)
+    }
+
+    /// Finds every shielded output and transient in `transaction` whose
+    /// ciphertext this viewing key can decrypt and whose decrypted coin matches
+    /// the on-chain commitment for `coin_public_key`.
+    ///
+    /// Like [`ViewingKey::match_transaction`], this dispatches to the upstream
+    /// crates of [`Transaction::ledger_version`] and runs inline on the
+    /// caller's thread with each coin guarded separately against upstream
+    /// panics. After decrypting a ciphertext, it recomputes the coin's
+    /// commitment for `coin_public_key` and keeps the coin only when that
+    /// commitment equals the output's or transient's on-chain `commitment`.
+    ///
+    /// Coins without a ciphertext, ciphertexts that fail to deserialize, coins
+    /// whose decrypted plaintext does not match the on-chain commitment (such
+    /// as a lying ciphertext or a coin belonging to another owner), and
+    /// contract-owned outputs are skipped rather than treated as errors.
+    ///
+    /// Matched coins are returned in offer order
+    /// (`transaction.shielded_offers`), with each offer's outputs in index
+    /// order followed by its transients in index order.
+    ///
+    /// # Errors
+    ///
+    /// - [`Error::VersionNotCompiledIn`] if `transaction.ledger_version` was
+    ///   not enabled when this crate was compiled.
+    /// - [`Error::LedgerFailed`] if an upstream ledger crate panics while
+    ///   deserializing, decrypting, or checking a coin.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use midnight_decoding::{ViewingKey, read_transaction};
+    ///
+    /// # fn main() -> Result<(), midnight_decoding::Error> {
+    /// let tx_bytes: &[u8] = &[];
+    /// let key_bytes = [1u8; 32];
+    /// let coin_public_key = [2u8; 32];
+    ///
+    /// let key = ViewingKey::from_bytes(key_bytes)?;
+    /// let tx = read_transaction(tx_bytes)?;
+    /// for coin in key.match_transaction_for_owner(&tx, coin_public_key)? {
+    ///     println!(
+    ///         "offer {} {:?}[{}]: value={} token={:02x?}",
+    ///         coin.offer, coin.kind, coin.position, coin.value, coin.token_type,
+    ///     );
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn match_transaction_for_owner(
+        &self,
+        transaction: &Transaction,
+        coin_public_key: [u8; 32],
+    ) -> Result<Vec<DecryptedCoin>, Error> {
+        self.match_with_owner(transaction, Some(coin_public_key))
+    }
+
+    fn match_with_owner(
+        &self,
+        transaction: &Transaction,
+        coin_public_key: Option<[u8; 32]>,
+    ) -> Result<Vec<DecryptedCoin>, Error> {
         match transaction.ledger_version {
             LedgerVersion::V8 => {
                 #[cfg(feature = "ledger-8")]
                 {
-                    v8::match_transaction(&self.bytes, transaction)
+                    v8::match_transaction(&self.bytes, transaction, coin_public_key)
                 }
                 #[cfg(not(feature = "ledger-8"))]
                 {
+                    let _ = coin_public_key;
                     Err(Error::VersionNotCompiledIn(LedgerVersion::V8))
                 }
             }
             LedgerVersion::V9 => {
                 #[cfg(feature = "ledger-9")]
                 {
-                    v9::match_transaction(&self.bytes, transaction)
+                    v9::match_transaction(&self.bytes, transaction, coin_public_key)
                 }
                 #[cfg(not(feature = "ledger-9"))]
                 {
+                    let _ = coin_public_key;
                     Err(Error::VersionNotCompiledIn(LedgerVersion::V9))
                 }
             }
@@ -211,12 +288,13 @@ struct CoinFields {
     nonce: [u8; 32],
 }
 
-/// Walks every shielded offer in `transaction`, invoking `try_decrypt` on each
-/// output and transient ciphertext and collecting decrypted coins in offer
-/// order (outputs before transients within each offer).
+/// Walks every shielded offer in `transaction`, invoking `try_decrypt` with
+/// each output and transient ciphertext and its on-chain commitment, and
+/// collecting decrypted coins in offer order (outputs before transients within
+/// each offer).
 fn match_offers(
     transaction: &Transaction,
-    mut try_decrypt: impl FnMut(&[u8]) -> Result<Option<CoinFields>, Error>,
+    mut try_decrypt: impl FnMut(&[u8], &[u8; 32]) -> Result<Option<CoinFields>, Error>,
 ) -> Result<Vec<DecryptedCoin>, Error> {
     let mut matched = Vec::new();
 
@@ -225,7 +303,7 @@ fn match_offers(
             let Some(bytes) = output.ciphertext.as_deref() else {
                 continue;
             };
-            if let Some(coin) = try_decrypt(bytes)? {
+            if let Some(coin) = try_decrypt(bytes, &output.commitment)? {
                 matched.push(DecryptedCoin {
                     offer: offer_idx,
                     position,
@@ -241,7 +319,7 @@ fn match_offers(
             let Some(bytes) = transient.ciphertext.as_deref() else {
                 continue;
             };
-            if let Some(coin) = try_decrypt(bytes)? {
+            if let Some(coin) = try_decrypt(bytes, &transient.commitment)? {
                 matched.push(DecryptedCoin {
                     offer: offer_idx,
                     position,
@@ -373,8 +451,8 @@ mod tests {
         };
 
         let mut seen = Vec::new();
-        let err = match_offers(&tx, |bytes| {
-            seen.push(bytes[0]);
+        let err = match_offers(&tx, |bytes, commitment| {
+            seen.push((bytes[0], *commitment));
             contained::catch_panic(|| {
                 if bytes == [2] {
                     panic!("decrypt boom on second coin");
@@ -394,6 +472,6 @@ mod tests {
         );
         assert!(!err.is_retryable());
         // Stopped at the panicking coin rather than continuing with partial results.
-        assert_eq!(seen, vec![1, 2]);
+        assert_eq!(seen, vec![(1, [1; 32]), (2, [2; 32])]);
     }
 }
