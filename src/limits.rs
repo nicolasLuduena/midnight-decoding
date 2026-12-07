@@ -9,10 +9,11 @@
 /// Typed decode's `*_with_max_size` and `decode_transaction_with_limits`
 /// functions let callers override this byte limit.
 ///
-/// Upstream memory use during deserialization grows roughly linearly with input
-/// size (about 135–140 MiB per MiB of hostile input). Lowering
-/// [`Limits::max_transaction_size`] (for example to `1 << 20`) is the main
-/// lever for bounding memory on a public endpoint.
+/// Upstream memory use and time grow roughly linearly with input size (about
+/// 250 MiB per MiB for a valid contract deployment with a dense state map; see
+/// [`Limits`] for the measurements). Lowering [`Limits::max_transaction_size`]
+/// (for example to `1 << 20`) is the main lever for bounding memory on a public
+/// endpoint.
 pub const DEFAULT_MAX_TRANSACTION_SIZE: usize = 4 << 20;
 
 /// Default maximum total items in a single transaction: 10,000.
@@ -65,10 +66,12 @@ pub const DEFAULT_MAX_LOGGED_BYTES: usize = DEFAULT_MAX_TRANSACTION_SIZE;
 /// Default maximum storage nodes in a serialized user transaction before
 /// decoding: 524,288 (`(1 << 20) / 2`).
 ///
-/// Derived from the chain's 1 MiB transaction limit divided by 2 bytes, the
-/// smallest possible encoded `TopoSortedNode` (a 1-byte SCALE length `0` for
-/// empty `child_indices` plus a 1-byte SCALE length `0` for empty `data`). No
-/// valid transaction within the 1 MiB chain limit can exceed this default.
+/// Derived from the ledger's default 1 MiB transaction limit
+/// (`transaction_byte_limit`, a ledger parameter the chain can change) divided
+/// by 2 bytes, the smallest possible encoded `TopoSortedNode` (a 1-byte SCALE
+/// length `0` for empty `child_indices` plus a 1-byte SCALE length `0` for
+/// empty `data`). No transaction within that 1 MiB limit can exceed this
+/// default; if the chain raises the limit, raise this bound with it.
 /// Ignored for system transactions, which do not use storage node graphs.
 ///
 /// Checked from the raw node list before the bytes are fully validated, so
@@ -84,9 +87,11 @@ pub const DEFAULT_MAX_NODES: usize = (1 << 20) / 2;
 /// Default maximum total storage-node child references in a serialized user
 /// transaction before decoding: 1,048,576 (`1 << 20`).
 ///
-/// Derived from the chain's 1 MiB transaction limit divided by 1 byte, the
-/// smallest possible SCALE-encoded `u64` child index (indices `0..=63`). No
-/// valid transaction within the 1 MiB chain limit can exceed this default.
+/// Derived from the ledger's default 1 MiB transaction limit
+/// (`transaction_byte_limit`, a ledger parameter the chain can change) divided
+/// by 1 byte, the smallest possible SCALE-encoded `u64` child index (indices
+/// `0..=63`). No transaction within that 1 MiB limit can exceed this default;
+/// if the chain raises the limit, raise this bound with it.
 /// Ignored for system transactions, which do not use storage node graphs.
 ///
 /// Checked from the raw node list before the bytes are fully validated, so
@@ -116,8 +121,12 @@ pub const DEFAULT_MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
 /// Bounds enforced when reading or decoding a transaction or system
 /// transaction from untrusted bytes.
 ///
-/// [`Limits::default`] sets bounds that never refuse a valid transaction within
-/// the chain's 1 MiB transaction limit. Callers can adjust individual fields
+/// The default `max_nodes` and `max_child_refs` cannot refuse a transaction
+/// within the ledger's default 1 MiB transaction limit. The other defaults sit
+/// well above what real transactions need, but a transaction under 1 MiB can
+/// still cross them (for example many deployments that share one large state
+/// against `max_hashed_bytes`, or heavily shared subtrees against Ledger 8's
+/// `max_written_out_nodes`). Callers can adjust individual fields
 /// and pass the struct to [`crate::read_transaction_with_limits`],
 /// [`crate::read_system_transaction_with_limits`], or typed user-transaction
 /// decoders (`typed::v8::decode_transaction_with_limits` and
@@ -125,12 +134,20 @@ pub const DEFAULT_MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
 /// later versions, so start from [`Limits::default`] and modify fields rather
 /// than writing a struct literal.
 ///
-/// With the defaults (4 MiB max size, 524,288 nodes, 1,048,576 child
-/// references), the worst hostile input that passes the pre-decode guard uses
-/// about 490 MiB of peak memory and takes about 1 second in release builds on
-/// both Ledger 8 and Ledger 9. Upstream memory use grows roughly linearly with
-/// input size (about 135–140 MiB per MiB of hostile input), so lowering
-/// [`Limits::max_transaction_size`] is the main lever for a public endpoint.
+/// Memory and time grow with input size, and `max_transaction_size` is what
+/// bounds them. Measured in release builds on constructed inputs, on both
+/// Ledger 8 and Ledger 9 (measurements, not a proven bound):
+///
+/// - A valid contract deployment with a dense state map: about 1 GiB of peak
+///   memory and about 7 seconds to read at 4 MiB (about 3 seconds for typed
+///   decode); about 250 MiB and about 1.3 seconds at 1 MiB.
+/// - A garbage node list at the default node and child-reference limits, which
+///   upstream refuses after hashing it: about 490 MiB and about 1.3 seconds at
+///   3.5 MiB.
+///
+/// At the default 4 MiB size the node and child-reference limits change these
+/// figures little; they matter when a caller raises `max_transaction_size`.
+/// For a public endpoint, lower [`Limits::max_transaction_size`].
 ///
 /// How fields apply across entry points:
 ///

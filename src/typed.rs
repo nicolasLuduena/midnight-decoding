@@ -36,10 +36,10 @@
 //! `max_intent_hash_bytes`, `max_transcript_ops`, and `max_logged_bytes`) apply
 //! **only to Read**. Walking the returned upstream types safely (including any
 //! structurally shared subtrees or large collections they contain) is the
-//! caller's responsibility. Because upstream memory use grows roughly linearly
-//! with input size (about 490 MiB peak and ~1 s worst case at the 4 MiB
-//! default), lowering `max_transaction_size` is the main lever for a public
-//! endpoint.
+//! caller's responsibility. Upstream memory use and time grow roughly linearly
+//! with input size (measured at about 1 GiB of peak memory and about 3 seconds
+//! for a valid 4 MiB contract deployment with a dense state map), so lowering
+//! `max_transaction_size` is the main lever for a public endpoint.
 
 /// Upstream `midnight-base-crypto` crate shared by all supported ledger
 /// versions.

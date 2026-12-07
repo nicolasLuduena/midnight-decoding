@@ -115,14 +115,21 @@ fn assert_garbage_after_tag_is_malformed(tag: &str) {
         bytes.extend(garbage(len));
 
         let err = read_transaction(&bytes).unwrap_err();
-        // Pre-decode storage-node and child-reference limits are decided from
-        // the raw node list before full validation, so arbitrary garbage that
-        // decodes a huge count is reported as `LimitExceeded` rather than
-        // `Malformed`.
-        assert!(
-            matches!(err, Error::Malformed(_) | Error::LimitExceeded(_)),
-            "{tag} {len} bytes: {err:?}"
-        );
+        // The node and child-reference limits are decided from the raw node
+        // list before full validation. The 4096-byte input happens to claim
+        // 859,337,110 child references, so it is refused as over a limit; the
+        // shorter ones run out of bytes first and are malformed.
+        if len == 4096 {
+            assert!(
+                matches!(err, Error::LimitExceeded(_)),
+                "{tag} {len} bytes: {err:?}"
+            );
+        } else {
+            assert!(
+                matches!(err, Error::Malformed(_)),
+                "{tag} {len} bytes: {err:?}"
+            );
+        }
         assert!(!err.is_retryable());
         assert_no_tool_name(&err);
     }
