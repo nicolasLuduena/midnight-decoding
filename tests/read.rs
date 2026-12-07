@@ -20,18 +20,6 @@ use midnight_decoding::{ContractEvent, EventType};
 const LEDGER_8_TAG: &str = "midnight:transaction[v9](signature[v1],proof,pedersen-schnorr[v1]):";
 const LEDGER_9_TAG: &str = "midnight:transaction[v12](signature[v2],proof,pedersen-schnorr[v1]):";
 
-fn unhex(text: &str) -> Vec<u8> {
-    hex::decode(text.trim()).unwrap()
-}
-
-fn preprod_ledger_8_transaction() -> Vec<u8> {
-    unhex(include_str!("fixtures/preprod_transaction_ledger_8.hex"))
-}
-
-fn preprod_ledger_9_transaction() -> Vec<u8> {
-    unhex(include_str!("fixtures/preprod_transaction_ledger_9.hex"))
-}
-
 #[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
 fn many_childless_nodes(tag_prefix: &str, count: u32) -> Vec<u8> {
     use midnight_decoding::typed::midnight_serialize::Serializable;
@@ -58,9 +46,77 @@ fn node_count_prefix(tag_prefix: &str, bytes: &[u8]) -> usize {
     u32::deserialize(&mut body, 0).unwrap() as usize
 }
 
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+fn assert_cut_short_is_malformed(tag: &str, tx: &[u8]) {
+    for len in (tag.len()..tx.len()).step_by(61).chain([tx.len() - 1]) {
+        let err = read_transaction(&tx[..len]).unwrap_err();
+        assert!(
+            matches!(err, Error::Malformed(_)),
+            "{tag} {len} bytes: {err:?}"
+        );
+        assert_no_tool_name(&err);
+    }
+}
+
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+fn assert_garbage_after_tag_is_malformed(tag: &str) {
+    let mut state = 0x2545_f491_4f6c_dd1du64;
+    let mut garbage = |len: usize| -> Vec<u8> {
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state as u8
+            })
+            .collect()
+    };
+
+    for len in [1, 8, 64, 4096] {
+        let mut bytes = tag.as_bytes().to_vec();
+        bytes.extend(garbage(len));
+
+        let err = read_transaction(&bytes).unwrap_err();
+        assert!(
+            matches!(err, Error::Malformed(_)),
+            "{tag} {len} bytes: {err:?}"
+        );
+        assert_no_tool_name(&err);
+    }
+}
+
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+fn assert_huge_length_prefix_is_refused(tag: &str) {
+    let tag = tag.as_bytes();
+
+    // A node list claiming roughly a billion nodes, followed by nothing:
+    // refused before decoding by the storage node count limit.
+    let mut nodes = tag.to_vec();
+    nodes.extend([0xfe, 0xff, 0xff, 0xff]);
+    let err = read_transaction(&nodes).unwrap_err();
+    assert!(
+        matches!(
+            &err,
+            Error::LimitExceeded(reason) if reason.contains(&DEFAULT_MAX_NODES.to_string())
+        ),
+        "{err:?}"
+    );
+    assert!(!err.is_retryable());
+    assert_no_tool_name(&err);
+
+    // One node without children claiming roughly a billion bytes of data,
+    // followed by 16 bytes: passes the node count limit and is malformed.
+    let mut data = tag.to_vec();
+    data.extend([0x04, 0x00, 0xfe, 0xff, 0xff, 0xff]);
+    data.extend([0xab; 16]);
+    let err = read_transaction(&data).unwrap_err();
+    assert!(matches!(err, Error::Malformed(_)), "{err:?}");
+    assert_no_tool_name(&err);
+}
+
 mod common;
 
-use common::assert_no_tool_name;
+use common::{assert_no_tool_name, preprod_ledger_8_transaction, preprod_ledger_9_transaction};
 
 #[test]
 fn bytes_without_a_serialization_tag_are_not_a_transaction() {
@@ -222,10 +278,8 @@ fn a_transaction_larger_than_the_default_cap_is_not_read() {
 #[test]
 fn caller_can_pass_a_smaller_size_limit() {
     let bytes = preprod_ledger_9_transaction();
-    let limits = Limits {
-        max_transaction_size: 100,
-        ..Limits::default()
-    };
+    let mut limits = Limits::default();
+    limits.max_transaction_size = 100;
 
     let err = read_transaction_with_limits(&bytes, limits).unwrap_err();
     assert_eq!(
@@ -368,74 +422,17 @@ mod ledger_9 {
 
     #[test]
     fn a_cut_short_transaction_is_malformed() {
-        let tx = preprod_ledger_9_transaction();
-        for len in (LEDGER_9_TAG.len()..tx.len())
-            .step_by(61)
-            .chain([tx.len() - 1])
-        {
-            let err = read_transaction(&tx[..len]).unwrap_err();
-            assert!(
-                matches!(err, Error::Malformed(_)),
-                "{LEDGER_9_TAG} {len} bytes: {err:?}"
-            );
-            assert_no_tool_name(&err);
-        }
+        assert_cut_short_is_malformed(LEDGER_9_TAG, &preprod_ledger_9_transaction());
     }
 
     #[test]
     fn garbage_after_a_valid_tag_is_malformed() {
-        let mut state = 0x2545_f491_4f6c_dd1du64;
-        let mut garbage = |len: usize| -> Vec<u8> {
-            (0..len)
-                .map(|_| {
-                    state ^= state << 13;
-                    state ^= state >> 7;
-                    state ^= state << 17;
-                    state as u8
-                })
-                .collect()
-        };
-
-        for len in [1, 8, 64, 4096] {
-            let mut bytes = LEDGER_9_TAG.as_bytes().to_vec();
-            bytes.extend(garbage(len));
-
-            let err = read_transaction(&bytes).unwrap_err();
-            assert!(
-                matches!(err, Error::Malformed(_)),
-                "{LEDGER_9_TAG} {len} bytes: {err:?}"
-            );
-            assert_no_tool_name(&err);
-        }
+        assert_garbage_after_tag_is_malformed(LEDGER_9_TAG);
     }
 
     #[test]
     fn a_huge_length_prefix_is_refused_appropriately() {
-        let tag = LEDGER_9_TAG.as_bytes();
-
-        // A node list claiming roughly a billion nodes, followed by nothing:
-        // refused before decoding by the storage node count limit.
-        let mut nodes = tag.to_vec();
-        nodes.extend([0xfe, 0xff, 0xff, 0xff]);
-        let err = read_transaction(&nodes).unwrap_err();
-        assert!(
-            matches!(
-                &err,
-                Error::LimitExceeded(reason) if reason.contains(&DEFAULT_MAX_NODES.to_string())
-            ),
-            "{err:?}"
-        );
-        assert!(!err.is_retryable());
-        assert_no_tool_name(&err);
-
-        // One node without children claiming roughly a billion bytes of data,
-        // followed by 16 bytes: passes the node count limit and is malformed.
-        let mut data = tag.to_vec();
-        data.extend([0x04, 0x00, 0xfe, 0xff, 0xff, 0xff]);
-        data.extend([0xab; 16]);
-        let err = read_transaction(&data).unwrap_err();
-        assert!(matches!(err, Error::Malformed(_)), "{err:?}");
-        assert_no_tool_name(&err);
+        assert_huge_length_prefix_is_refused(LEDGER_9_TAG);
     }
 
     #[test]
@@ -495,14 +492,9 @@ mod ledger_9 {
         let count = node_count_prefix(LEDGER_9_TAG, &bytes);
         assert!(count > 10);
 
-        let too_tight = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_nodes: count - 1,
-                ..Limits::default()
-            },
-        )
-        .unwrap_err();
+        let mut limits = Limits::default();
+        limits.max_nodes = count - 1;
+        let too_tight = read_transaction_with_limits(&bytes, limits).unwrap_err();
         assert!(
             matches!(
                 &too_tight,
@@ -515,14 +507,9 @@ mod ledger_9 {
         assert!(!too_tight.is_retryable());
         assert_no_tool_name(&too_tight);
 
-        let exact = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_nodes: count,
-                ..Limits::default()
-            },
-        )
-        .unwrap();
+        let mut limits = Limits::default();
+        limits.max_nodes = count;
+        let exact = read_transaction_with_limits(&bytes, limits).unwrap();
         assert_eq!(exact.ledger_version, LedgerVersion::V9);
 
         // A payload claiming DEFAULT_MAX_NODES + 1 nodes is refused by default,
@@ -538,14 +525,9 @@ mod ledger_9 {
             "{default_err:?}"
         );
 
-        let raised_err = read_transaction_with_limits(
-            &above_default,
-            Limits {
-                max_nodes: DEFAULT_MAX_NODES + 1,
-                ..Limits::default()
-            },
-        )
-        .unwrap_err();
+        let mut limits = Limits::default();
+        limits.max_nodes = DEFAULT_MAX_NODES + 1;
+        let raised_err = read_transaction_with_limits(&above_default, limits).unwrap_err();
         assert!(matches!(&raised_err, Error::Malformed(_)), "{raised_err:?}");
     }
 
@@ -554,14 +536,9 @@ mod ledger_9 {
         let bytes = preprod_ledger_9_transaction();
 
         // The real Ledger 9 transaction has 5 items: 2 intents, 2 calls, 1 Dust spend.
-        let too_few_items = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_items: 4,
-                ..Limits::default()
-            },
-        )
-        .unwrap_err();
+        let mut limits = Limits::default();
+        limits.max_items = 4;
+        let too_few_items = read_transaction_with_limits(&bytes, limits).unwrap_err();
         assert!(
             matches!(&too_few_items, Error::LimitExceeded(reason) if reason.contains("more than 4")),
             "{too_few_items:?}"
@@ -569,26 +546,16 @@ mod ledger_9 {
         assert!(!too_few_items.is_retryable());
         assert_no_tool_name(&too_few_items);
 
-        let exact_items = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_items: 5,
-                ..Limits::default()
-            },
-        )
-        .unwrap();
+        let mut limits = Limits::default();
+        limits.max_items = 5;
+        let exact_items = read_transaction_with_limits(&bytes, limits).unwrap();
         assert_eq!(exact_items.contract_actions.len(), 2);
 
         // Tight transcript operation limit leaves events refused while returning
         // the rest of the transaction.
-        let refused_ops = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_transcript_ops: 1,
-                ..Limits::default()
-            },
-        )
-        .unwrap();
+        let mut limits = Limits::default();
+        limits.max_transcript_ops = 1;
+        let refused_ops = read_transaction_with_limits(&bytes, limits).unwrap();
         assert!(
             matches!(&refused_ops.contract_events, ContractEvents::Refused(reason) if reason.contains("1 operation limit")),
             "{:?}",
@@ -599,14 +566,9 @@ mod ledger_9 {
 
         // Tight logged-bytes limit leaves events refused while returning the
         // rest of the transaction.
-        let refused_logged = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_logged_bytes: 1,
-                ..Limits::default()
-            },
-        )
-        .unwrap();
+        let mut limits = Limits::default();
+        limits.max_logged_bytes = 1;
+        let refused_logged = read_transaction_with_limits(&bytes, limits).unwrap();
         assert!(
             matches!(&refused_logged.contract_events, ContractEvents::Refused(reason) if reason.contains("1-byte limit")),
             "{:?}",
@@ -697,74 +659,17 @@ mod ledger_8 {
 
     #[test]
     fn a_cut_short_ledger_8_transaction_is_malformed() {
-        let tx = preprod_ledger_8_transaction();
-        for len in (LEDGER_8_TAG.len()..tx.len())
-            .step_by(61)
-            .chain([tx.len() - 1])
-        {
-            let err = read_transaction(&tx[..len]).unwrap_err();
-            assert!(
-                matches!(err, Error::Malformed(_)),
-                "{LEDGER_8_TAG} {len} bytes: {err:?}"
-            );
-            assert_no_tool_name(&err);
-        }
+        assert_cut_short_is_malformed(LEDGER_8_TAG, &preprod_ledger_8_transaction());
     }
 
     #[test]
     fn garbage_after_a_valid_ledger_8_tag_is_malformed() {
-        let mut state = 0x2545_f491_4f6c_dd1du64;
-        let mut garbage = |len: usize| -> Vec<u8> {
-            (0..len)
-                .map(|_| {
-                    state ^= state << 13;
-                    state ^= state >> 7;
-                    state ^= state << 17;
-                    state as u8
-                })
-                .collect()
-        };
-
-        for len in [1, 8, 64, 4096] {
-            let mut bytes = LEDGER_8_TAG.as_bytes().to_vec();
-            bytes.extend(garbage(len));
-
-            let err = read_transaction(&bytes).unwrap_err();
-            assert!(
-                matches!(err, Error::Malformed(_)),
-                "{LEDGER_8_TAG} {len} bytes: {err:?}"
-            );
-            assert_no_tool_name(&err);
-        }
+        assert_garbage_after_tag_is_malformed(LEDGER_8_TAG);
     }
 
     #[test]
     fn a_huge_length_prefix_for_ledger_8_is_refused_appropriately() {
-        let tag = LEDGER_8_TAG.as_bytes();
-
-        // A node list claiming roughly a billion nodes, followed by nothing:
-        // refused before decoding by the storage node count limit.
-        let mut nodes = tag.to_vec();
-        nodes.extend([0xfe, 0xff, 0xff, 0xff]);
-        let err = read_transaction(&nodes).unwrap_err();
-        assert!(
-            matches!(
-                &err,
-                Error::LimitExceeded(reason) if reason.contains(&DEFAULT_MAX_NODES.to_string())
-            ),
-            "{err:?}"
-        );
-        assert!(!err.is_retryable());
-        assert_no_tool_name(&err);
-
-        // One node without children claiming roughly a billion bytes of data,
-        // followed by 16 bytes: passes the node count limit and is malformed.
-        let mut data = tag.to_vec();
-        data.extend([0x04, 0x00, 0xfe, 0xff, 0xff, 0xff]);
-        data.extend([0xab; 16]);
-        let err = read_transaction(&data).unwrap_err();
-        assert!(matches!(err, Error::Malformed(_)), "{err:?}");
-        assert_no_tool_name(&err);
+        assert_huge_length_prefix_is_refused(LEDGER_8_TAG);
     }
 
     #[test]
@@ -824,14 +729,9 @@ mod ledger_8 {
         let count = node_count_prefix(LEDGER_8_TAG, &bytes);
         assert!(count > 10);
 
-        let too_tight = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_nodes: count - 1,
-                ..Limits::default()
-            },
-        )
-        .unwrap_err();
+        let mut limits = Limits::default();
+        limits.max_nodes = count - 1;
+        let too_tight = read_transaction_with_limits(&bytes, limits).unwrap_err();
         assert!(
             matches!(
                 &too_tight,
@@ -844,14 +744,9 @@ mod ledger_8 {
         assert!(!too_tight.is_retryable());
         assert_no_tool_name(&too_tight);
 
-        let exact = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_nodes: count,
-                ..Limits::default()
-            },
-        )
-        .unwrap();
+        let mut limits = Limits::default();
+        limits.max_nodes = count;
+        let exact = read_transaction_with_limits(&bytes, limits).unwrap();
         assert_eq!(exact.ledger_version, LedgerVersion::V8);
 
         // A payload claiming DEFAULT_MAX_NODES + 1 nodes is refused by default,
@@ -867,14 +762,9 @@ mod ledger_8 {
             "{default_err:?}"
         );
 
-        let raised_err = read_transaction_with_limits(
-            &above_default,
-            Limits {
-                max_nodes: DEFAULT_MAX_NODES + 1,
-                ..Limits::default()
-            },
-        )
-        .unwrap_err();
+        let mut limits = Limits::default();
+        limits.max_nodes = DEFAULT_MAX_NODES + 1;
+        let raised_err = read_transaction_with_limits(&above_default, limits).unwrap_err();
         assert!(matches!(&raised_err, Error::Malformed(_)), "{raised_err:?}");
     }
 
@@ -883,14 +773,9 @@ mod ledger_8 {
         let bytes = preprod_ledger_8_transaction();
 
         // The real Ledger 8 transaction has 4 items: 2 intents, 1 call, 1 Dust spend.
-        let too_few_items = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_items: 3,
-                ..Limits::default()
-            },
-        )
-        .unwrap_err();
+        let mut limits = Limits::default();
+        limits.max_items = 3;
+        let too_few_items = read_transaction_with_limits(&bytes, limits).unwrap_err();
         assert!(
             matches!(&too_few_items, Error::LimitExceeded(reason) if reason.contains("more than 3")),
             "{too_few_items:?}"
@@ -898,14 +783,9 @@ mod ledger_8 {
         assert!(!too_few_items.is_retryable());
         assert_no_tool_name(&too_few_items);
 
-        let exact_items = read_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_items: 4,
-                ..Limits::default()
-            },
-        )
-        .unwrap();
+        let mut limits = Limits::default();
+        limits.max_items = 4;
+        let exact_items = read_transaction_with_limits(&bytes, limits).unwrap();
         assert_eq!(exact_items.contract_actions.len(), 1);
     }
 }

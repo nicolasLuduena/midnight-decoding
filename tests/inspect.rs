@@ -3,20 +3,10 @@
 
 mod common;
 
-use common::assert_no_tool_name;
+use common::{
+    assert_no_tool_name, preprod_ledger_8_transaction, preprod_ledger_9_transaction, unhex,
+};
 use midnight_decoding::{Error, Inspection, LedgerVersion, PayloadKind, inspect};
-
-fn unhex(text: &str) -> Vec<u8> {
-    hex::decode(text.trim()).unwrap()
-}
-
-fn preprod_ledger_8_transaction() -> Vec<u8> {
-    unhex(include_str!("fixtures/preprod_transaction_ledger_8.hex"))
-}
-
-fn preprod_ledger_9_transaction() -> Vec<u8> {
-    unhex(include_str!("fixtures/preprod_transaction_ledger_9.hex"))
-}
 
 #[test]
 fn real_ledger_8_transaction_inspects_to_version_kind_tag_and_hash() {

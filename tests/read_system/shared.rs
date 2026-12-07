@@ -10,8 +10,9 @@ use midnight_base_crypto::time::Timestamp;
 use midnight_decoding::{
     CNightGeneratesDustActionType as ReadCNightActionType,
     CNightGeneratesDustEvent as ReadCNightEvent, ClaimKind, DEFAULT_MAX_ITEMS, Error, Limits,
-    ShieldedOutputInstruction, SystemTransactionKind, UnshieldedOutputInstruction, inspect,
-    read_system_transaction, read_system_transaction_with_limits, read_transaction,
+    ShieldedOutputInstruction, SystemTransaction, SystemTransactionKind,
+    UnshieldedOutputInstruction, inspect, read_system_transaction,
+    read_system_transaction_with_limits, read_transaction,
 };
 use midnight_serialize::{Serializable, tagged_deserialize, tagged_serialize};
 
@@ -27,10 +28,21 @@ use super::ledger::structure::{
 use super::transient_crypto::curve::Fr;
 use super::{LEDGER_VERSION, SYS_TAG, distribute_reserve};
 
-pub(super) fn serialize(tx: &UpstreamSystemTransaction) -> Vec<u8> {
+fn serialize(tx: &UpstreamSystemTransaction) -> Vec<u8> {
     let mut bytes = Vec::new();
     tagged_serialize(tx, &mut bytes).unwrap();
     bytes
+}
+
+pub(super) fn read_checked(upstream: &UpstreamSystemTransaction) -> SystemTransaction {
+    let expected_hash = upstream.transaction_hash().0.0;
+    let bytes = serialize(upstream);
+
+    let read = read_system_transaction(&bytes).unwrap();
+    assert_eq!(read.hash, expected_hash);
+    assert_eq!(read.hash, inspect(&bytes).unwrap().hash);
+    assert_eq!(read.ledger_version, LEDGER_VERSION);
+    read
 }
 
 use crate::common::assert_no_tool_name;
@@ -71,13 +83,7 @@ fn overwrite_parameters_exposes_serialized_parameters_and_upstream_hash() {
     params.cardano_to_midnight_bridge_fee_basis_points = 125;
 
     let upstream = UpstreamSystemTransaction::OverwriteParameters(params.clone());
-    let expected_hash = upstream.transaction_hash().0.0;
-    let bytes = serialize(&upstream);
-
-    let read = read_system_transaction(&bytes).unwrap();
-    assert_eq!(read.hash, expected_hash);
-    assert_eq!(read.hash, inspect(&bytes).unwrap().hash);
-    assert_eq!(read.ledger_version, LEDGER_VERSION);
+    let read = read_checked(&upstream);
     assert_eq!(read.kind.name(), "OverwriteParameters");
 
     let SystemTransactionKind::OverwriteParameters { parameters } = read.kind else {
@@ -103,13 +109,7 @@ fn distribute_night_exposes_claim_kind_recipients_amounts_and_nonces() {
             unshielded_output(2, 1_250_000),
         ];
         let upstream = UpstreamSystemTransaction::DistributeNight(ledger_kind, outputs);
-        let expected_hash = upstream.transaction_hash().0.0;
-        let bytes = serialize(&upstream);
-
-        let read = read_system_transaction(&bytes).unwrap();
-        assert_eq!(read.hash, expected_hash);
-        assert_eq!(read.hash, inspect(&bytes).unwrap().hash);
-        assert_eq!(read.ledger_version, LEDGER_VERSION);
+        let read = read_checked(&upstream);
         assert_eq!(read.kind.name(), "DistributeNight");
         assert_eq!(
             read.kind,
@@ -137,13 +137,7 @@ fn pay_block_rewards_to_treasury_exposes_amount_and_hash() {
     let upstream = UpstreamSystemTransaction::PayBlockRewardsToTreasury {
         amount: 9_876_543_210,
     };
-    let expected_hash = upstream.transaction_hash().0.0;
-    let bytes = serialize(&upstream);
-
-    let read = read_system_transaction(&bytes).unwrap();
-    assert_eq!(read.hash, expected_hash);
-    assert_eq!(read.hash, inspect(&bytes).unwrap().hash);
-    assert_eq!(read.ledger_version, LEDGER_VERSION);
+    let read = read_checked(&upstream);
     assert_eq!(read.kind.name(), "PayBlockRewardsToTreasury");
     assert_eq!(
         read.kind,
@@ -160,13 +154,7 @@ fn pay_from_treasury_shielded_exposes_token_type_nonce_and_outputs() {
         nonce: HashOutput([0xaa; 32]),
         token_type: ShieldedTokenType(HashOutput([0xbb; 32])),
     };
-    let expected_hash = upstream.transaction_hash().0.0;
-    let bytes = serialize(&upstream);
-
-    let read = read_system_transaction(&bytes).unwrap();
-    assert_eq!(read.hash, expected_hash);
-    assert_eq!(read.hash, inspect(&bytes).unwrap().hash);
-    assert_eq!(read.ledger_version, LEDGER_VERSION);
+    let read = read_checked(&upstream);
     assert_eq!(read.kind.name(), "PayFromTreasuryShielded");
     assert_eq!(
         read.kind,
@@ -193,13 +181,7 @@ fn pay_from_treasury_unshielded_exposes_token_type_and_outputs() {
         outputs: vec![unshielded_output(3, 777), unshielded_output(4, 888)],
         token_type: UnshieldedTokenType(HashOutput([0xcc; 32])),
     };
-    let expected_hash = upstream.transaction_hash().0.0;
-    let bytes = serialize(&upstream);
-
-    let read = read_system_transaction(&bytes).unwrap();
-    assert_eq!(read.hash, expected_hash);
-    assert_eq!(read.hash, inspect(&bytes).unwrap().hash);
-    assert_eq!(read.ledger_version, LEDGER_VERSION);
+    let read = read_checked(&upstream);
     assert_eq!(read.kind.name(), "PayFromTreasuryUnshielded");
     assert_eq!(
         read.kind,
@@ -224,13 +206,7 @@ fn pay_from_treasury_unshielded_exposes_token_type_and_outputs() {
 #[test]
 fn distribute_reserve_exposes_amount_and_hash() {
     let upstream = distribute_reserve(123_456_789);
-    let expected_hash = upstream.transaction_hash().0.0;
-    let bytes = serialize(&upstream);
-
-    let read = read_system_transaction(&bytes).unwrap();
-    assert_eq!(read.hash, expected_hash);
-    assert_eq!(read.hash, inspect(&bytes).unwrap().hash);
-    assert_eq!(read.ledger_version, LEDGER_VERSION);
+    let read = read_checked(&upstream);
     assert_eq!(read.kind.name(), "DistributeReserve");
     assert_eq!(
         read.kind,
@@ -245,13 +221,7 @@ fn cnight_generates_dust_update_exposes_all_event_fields_and_hash() {
     let upstream = UpstreamSystemTransaction::CNightGeneratesDustUpdate {
         events: vec![cnight_event(1), cnight_event(2)],
     };
-    let expected_hash = upstream.transaction_hash().0.0;
-    let bytes = serialize(&upstream);
-
-    let read = read_system_transaction(&bytes).unwrap();
-    assert_eq!(read.hash, expected_hash);
-    assert_eq!(read.hash, inspect(&bytes).unwrap().hash);
-    assert_eq!(read.ledger_version, LEDGER_VERSION);
+    let read = read_checked(&upstream);
     assert_eq!(read.kind.name(), "CNightGeneratesDustUpdate");
     assert_eq!(
         read.kind,
@@ -322,14 +292,9 @@ fn lists_inside_a_system_transaction_are_bounded_by_custom_max_items() {
     ];
 
     for (label, bytes) in cases {
-        let refused = read_system_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_items: 2,
-                ..Limits::default()
-            },
-        )
-        .unwrap_err();
+        let mut limits = Limits::default();
+        limits.max_items = 2;
+        let refused = read_system_transaction_with_limits(&bytes, limits).unwrap_err();
         assert!(
             matches!(&refused, Error::LimitExceeded(reason) if reason.contains("more than the 2 item limit")),
             "{label}: {refused:?}"
@@ -337,14 +302,9 @@ fn lists_inside_a_system_transaction_are_bounded_by_custom_max_items() {
         assert!(!refused.is_retryable());
         assert_no_tool_name(&refused);
 
-        let accepted = read_system_transaction_with_limits(
-            &bytes,
-            Limits {
-                max_items: 3,
-                ..Limits::default()
-            },
-        )
-        .unwrap();
+        let mut limits = Limits::default();
+        limits.max_items = 3;
+        let accepted = read_system_transaction_with_limits(&bytes, limits).unwrap();
         assert_eq!(accepted.kind.name(), label);
     }
 }
@@ -473,10 +433,8 @@ fn large_distribute_night_with_tight_max_items_is_refused_before_walking_element
         bytes.len()
     );
 
-    let tight = Limits {
-        max_items: 10,
-        ..Limits::default()
-    };
+    let mut tight = Limits::default();
+    tight.max_items = 10;
 
     // Full ~3.1 MiB DistributeNight with 50,000 outputs refused quickly.
     let start = std::time::Instant::now();
@@ -531,14 +489,9 @@ fn max_nodes_limit_does_not_apply_to_system_transactions() {
     let upstream = UpstreamSystemTransaction::PayBlockRewardsToTreasury { amount: 42 };
     let bytes = serialize(&upstream);
 
-    let read = read_system_transaction_with_limits(
-        &bytes,
-        Limits {
-            max_nodes: 0,
-            ..Limits::default()
-        },
-    )
-    .unwrap();
+    let mut limits = Limits::default();
+    limits.max_nodes = 0;
+    let read = read_system_transaction_with_limits(&bytes, limits).unwrap();
     assert_eq!(
         read.kind,
         SystemTransactionKind::PayBlockRewardsToTreasury { amount: 42 }

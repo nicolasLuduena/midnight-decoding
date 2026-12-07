@@ -11,6 +11,8 @@
 
 #![cfg(any(feature = "ledger-8", feature = "ledger-9"))]
 
+mod common;
+
 #[cfg(feature = "ledger-8")]
 #[path = "read_constructed/v8.rs"]
 mod v8;

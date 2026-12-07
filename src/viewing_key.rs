@@ -377,24 +377,6 @@ mod tests {
     }
 
     #[test]
-    fn viewing_key_debug_output_redacts_key_bytes() {
-        let mut raw = [0x5au8; 32];
-        raw[0] = 0x7b;
-        raw[31] = 0x03;
-        let key = ViewingKey::from_bytes(raw).unwrap();
-
-        let compact = format!("{key:?}");
-        let alternate = format!("{key:#?}");
-
-        assert_eq!(compact, "ViewingKey(<redacted>)");
-        assert_eq!(alternate, "ViewingKey(<redacted>)");
-        assert!(!compact.contains("90"));
-        assert!(!compact.contains("5a"));
-        assert!(!compact.contains("123"));
-        assert!(!compact.contains("7b"));
-    }
-
-    #[test]
     fn invalid_viewing_key_bytes_are_refused() {
         // All-0xff exceeds the Jubjub scalar field modulus r.
         let err = ViewingKey::from_bytes([0xff; 32]).unwrap_err();

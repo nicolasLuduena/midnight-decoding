@@ -70,7 +70,10 @@ impl Transaction {
 }
 
 /// Top-level kind of a Midnight transaction.
+///
+/// More variants may be added in later versions.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TransactionKind {
     /// A standard transaction composed of intents and optional shielded offers.
     Standard,
@@ -156,7 +159,10 @@ pub struct Claim {
 }
 
 /// Source of rewards claimed by a [`Claim`] transaction.
+///
+/// More variants may be added in later versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ClaimKind {
     /// Block production or staking rewards.
     Reward,
@@ -176,7 +182,10 @@ pub enum Part {
 }
 
 /// Kind of action performed against a Midnight smart contract.
+///
+/// More variants may be added in later versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ActionKind {
     /// Invocation of one of a contract's entry points.
     Call,

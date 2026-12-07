@@ -13,7 +13,7 @@ const LEDGER_VERSION: LedgerVersion = LedgerVersion::V9;
 const SEGMENT: u16 = 59864;
 
 fn real_bytes() -> Vec<u8> {
-    hex::decode(include_str!("../fixtures/preprod_transaction_ledger_9.hex").trim()).unwrap()
+    crate::common::preprod_ledger_9_transaction()
 }
 
 #[allow(clippy::duplicate_mod)]

@@ -56,7 +56,7 @@ const LOGS_OF_NONE: Option<u32> = Some(0);
 
 /// Raw bytes of the real Ledger 9 preprod transaction.
 fn real_bytes() -> Vec<u8> {
-    hex::decode(include_str!("../fixtures/preprod_transaction_ledger_9.hex").trim()).unwrap()
+    crate::common::preprod_ledger_9_transaction()
 }
 
 /// Stand-in signing key for constructed unshielded coins and registrations.
@@ -402,25 +402,15 @@ fn caller_can_configure_max_transcript_ops_limit() {
     let tx_bytes = standard_bytes(with_calls(vec![call_running(Some(program), None)]));
 
     // 12 operations exceed a limit of 11.
-    let refused_tx = read_transaction_with_limits(
-        &tx_bytes,
-        Limits {
-            max_transcript_ops: 11,
-            ..Limits::default()
-        },
-    )
-    .unwrap();
+    let mut limits = Limits::default();
+    limits.max_transcript_ops = 11;
+    let refused_tx = read_transaction_with_limits(&tx_bytes, limits).unwrap();
     assert_events_refused(&refused_tx, "11 operation limit");
 
     // 12 operations fit a limit of 12.
-    let accepted_tx = read_transaction_with_limits(
-        &tx_bytes,
-        Limits {
-            max_transcript_ops: 12,
-            ..Limits::default()
-        },
-    )
-    .unwrap();
+    let mut limits = Limits::default();
+    limits.max_transcript_ops = 12;
+    let accepted_tx = read_transaction_with_limits(&tx_bytes, limits).unwrap();
     assert_eq!(
         events(&accepted_tx),
         [misc_event(0, Part::Guaranteed, "Ok", &[1])]
@@ -448,24 +438,14 @@ fn caller_can_configure_max_logged_bytes_limit() {
         None,
     )]));
 
-    let refused_tx = read_transaction_with_limits(
-        &tx_bytes,
-        Limits {
-            max_logged_bytes: 100,
-            ..Limits::default()
-        },
-    )
-    .unwrap();
+    let mut limits = Limits::default();
+    limits.max_logged_bytes = 100;
+    let refused_tx = read_transaction_with_limits(&tx_bytes, limits).unwrap();
     assert_events_refused(&refused_tx, "100-byte limit");
 
-    let accepted_tx = read_transaction_with_limits(
-        &tx_bytes,
-        Limits {
-            max_logged_bytes: 10_000,
-            ..Limits::default()
-        },
-    )
-    .unwrap();
+    let mut limits = Limits::default();
+    limits.max_logged_bytes = 10_000;
+    let accepted_tx = read_transaction_with_limits(&tx_bytes, limits).unwrap();
     assert_eq!(
         events(&accepted_tx),
         [misc_event(0, Part::Guaranteed, "Medium", &[0xaa; 200])]

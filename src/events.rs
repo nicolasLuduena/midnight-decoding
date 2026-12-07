@@ -16,7 +16,10 @@ use crate::Part;
 
 /// What the reader produced for the logs emitted by a transaction's contract
 /// calls.
+///
+/// More variants may be added in later versions.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ContractEvents {
     /// Typed events read from a Ledger 9 (or newer) transaction, ordered as
     /// the chain executes them: guaranteed parts first in segment order (and
@@ -95,7 +98,10 @@ impl ContractEvent {
 }
 
 /// The category of a contract event as defined by the Midnight ledger.
+///
+/// More variants may be added in later versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EventType {
     /// A shielded token spend event.
     ShieldedSpend,

@@ -63,7 +63,7 @@ const LOGS_OF_NONE: Option<u32> = None;
 
 /// Raw bytes of the real Ledger 8 preprod transaction.
 fn real_bytes() -> Vec<u8> {
-    hex::decode(include_str!("../fixtures/preprod_transaction_ledger_8.hex").trim()).unwrap()
+    crate::common::preprod_ledger_8_transaction()
 }
 
 /// Stand-in signing key for constructed unshielded coins and registrations.
@@ -413,27 +413,18 @@ fn caller_can_configure_max_written_out_nodes_limit() {
 
     // Lowering the written-out node limit below the transaction's count refuses
     // it from the raw bytes and names the configured limit.
-    let too_tight = read_transaction_with_limits(
-        &bytes,
-        Limits {
-            max_written_out_nodes: nodes - 1,
-            ..Limits::default()
-        },
-    );
+    let mut limits = Limits::default();
+    limits.max_written_out_nodes = nodes - 1;
+    let too_tight = read_transaction_with_limits(&bytes, limits);
     assert!(
         refused(&too_tight, TOO_MANY_NODES) && refused(&too_tight, &(nodes - 1).to_string()),
         "{too_tight:?}"
     );
 
     // Setting the limit to the exact written-out node count accepts it.
-    let exact = read_transaction_with_limits(
-        &bytes,
-        Limits {
-            max_written_out_nodes: nodes,
-            ..Limits::default()
-        },
-    )
-    .unwrap();
+    let mut limits = Limits::default();
+    limits.max_written_out_nodes = nodes;
+    let exact = read_transaction_with_limits(&bytes, limits).unwrap();
     assert_eq!(exact.ledger_version, LedgerVersion::V8);
 }
 
