@@ -2,19 +2,29 @@
 
 A standalone Rust library crate for inspecting and decoding Midnight transactions across ledger versions.
 
+## Why midnight-decoding
+
+A Midnight network keeps transactions from every ledger version it has run, and each version serializes its own Rust types under its own tag. Reading a chain from genesis means compiling Ledger 8 and Ledger 9 side by side, which pulls in 19 upstream crates pinned to exact versions that build together. This crate holds those pins in one place and dispatches by serialization tag into one set of plain Rust types. When you still need the raw upstream types, `midnight_decoding::typed` decodes into them and re-exports the pinned crates so your project never manages duplicate versions.
+
+Transaction bytes often come from untrusted peers. Because Midnight's format stores shared nodes in a DAG, a small payload can describe millions of items, cause deep recursion, or make upstream crates panic. `midnight-decoding` runs decoding on a dedicated 64 MiB stack thread, turns upstream panics into errors, and enforces limits on byte size, storage node counts, child references, system-transaction list lengths, hashing work, and contract logs before doing unbounded work. Library code denies `unwrap`, `expect`, slice indexing, and `panic!` at compile time.
+
+Dependencies stay opt-in. `inspect` builds with `--no-default-features` and pulls in zero upstream ledger crates. Single-version builds compile only the ledger version a network uses. SCALE block and runtime-event decoding sit behind the `block` feature, and async WebSocket RPC lives in the companion `midnight-node` crate.
+
+Differential tests compare real network fixtures field by field against upstream typed decoders, and property tests (`proptest`) mutate those fixtures on every run. Hostile-input tests wrap the global allocator to assert heap and wall-time ceilings on forged list lengths and DAG-amplification payloads. Manifest and compile-time tests check exact `=x.y.z` upstream pins and cross-version file symmetry. An extended verification suite adds `cargo-hack` feature-powerset runs, `cargo-public-api` snapshots, `cargo-mutants` mutation tests, and `libFuzzer` targets seeded from real transactions.
+
 ## Features
 
 - `ledger-8` (enabled by default): decodes Ledger 8 transactions using the pinned upstream Ledger 8 crates.
 - `ledger-9` (enabled by default): decodes Ledger 9 transactions using the pinned upstream Ledger 9 crates.
-- `block` (opt-in): decodes SCALE Midnight blocks, Substrate V14/V15 runtime metadata, runtime events (`System.Events`), and transaction execution outcomes (`midnight_decoding::block`). Off by default so transaction-only tools build without SCALE/metadata dependencies.
+- `block` (opt-in): decodes SCALE Midnight blocks, Substrate V14/V15 runtime metadata, runtime events (`System.Events`), and transaction execution outcomes (`midnight_decoding::block`). It stays off by default so transaction-only tools build without SCALE or metadata dependencies.
 - Single-version builds (`--no-default-features --features ledger-8` or `--no-default-features --features ledger-9`): compile in only the ledger version you need. Passing a transaction for a known version whose feature is off returns `Error::VersionNotCompiledIn(version)`.
 - `--no-default-features`: builds with no upstream Midnight ledger crates for tag inspection only.
 
-For connecting to a Midnight node over JSON-RPC WebSocket (`ws://` / `wss://`), see the companion [`midnight-node`](crates/midnight-node) workspace crate, which keeps all async runtime and WebSocket dependencies out of `midnight-decoding`.
+To connect to a Midnight node over JSON-RPC WebSocket (`ws://` or `wss://`), use the companion [`midnight-node`](crates/midnight-node) workspace crate. Keeping it separate leaves async runtime and WebSocket dependencies out of `midnight-decoding`.
 
 ## Inspect
 
-`inspect` reads the `midnight:<tag>:` prefix from raw serialized bytes, identifies whether the payload is a transaction or a system transaction and which ledger version wrote it, and computes the SHA-256 hash of the bytes as given. It builds with no upstream Midnight ledger crates.
+`inspect` reads the `midnight:<tag>:` prefix from raw serialized bytes to tell whether the payload is a user transaction or a system transaction and which ledger version wrote it. It also returns the SHA-256 hash of the bytes as given, and it builds with no upstream ledger crates.
 
 ```rust
 use midnight_decoding::{Error, LedgerVersion, PayloadKind, inspect};
@@ -38,7 +48,7 @@ fn main() -> Result<(), Error> {
 }
 ```
 
-Note that `info.hash` is the SHA-256 of the input bytes as given. For canonical ledger serializations this matches the transaction hash reported by Midnight nodes; non-canonical or trailing bytes will hash differently.
+`info.hash` is the SHA-256 of the raw input bytes. For canonical ledger serializations this matches the hash Midnight nodes report; non-canonical encodings or trailing bytes hash differently.
 
 ## Read
 
@@ -52,7 +62,9 @@ Note that `info.hash` is the SHA-256 of the input bytes as given. For canonical 
 - every Dust spend and Dust registration (`dust_actions.spends`, `dust_actions.registrations`) with all non-proof, non-signature fields alongside the fee totals;
 - contract events (`contract_events`): Ledger 9 reports typed contract events as `ContractEvents::Read(_)`; Ledger 8 keeps logs untyped and reports `ContractEvents::Untyped`.
 
-Decoding runs on a dedicated thread with a 64 MiB stack and enforces limits on input size, storage node counts and child references, item counts, deployment hashing and initial-state serialization, intent hashing, Ledger 8 written-out storage nodes, transcript operations, and logged bytes. Exceeding the size limit returns `Error::TooLarge`, exceeding a structural or resource limit returns `Error::LimitExceeded` (distinct from `Error::Malformed` for corrupt bytes; node-count and child-reference limits are decided from the raw node list before full validation), and exceeding event limits returns the transaction with `ContractEvents::Refused`. Memory and time grow with input size, and the size limit is what bounds them. Measured in release builds on constructed inputs (a measurement, not a proven bound): a valid contract deployment with a dense state map costs about 1 GiB and about 7 seconds to read at 4 MiB, and about 250 MiB and about 1.3 seconds at 1 MiB. For a public endpoint, lower `max_transaction_size`. The node and child-reference limits change little at the default size; they matter when the size limit is raised. Catching upstream panics as `Error::LedgerFailed` requires stack unwinding, so a binary built with `panic = "abort"` exits on an upstream panic instead. Use `read_transaction_with_limits` to pass custom `Limits`.
+Decoding runs on a dedicated thread with a 64 MiB stack and checks limits on input size, storage node counts and child references, item counts, deployment hashing and initial-state serialization, intent hashing, Ledger 8 written-out storage nodes, transcript operations, and logged bytes. Passing the size limit returns `Error::TooLarge`, passing a structural or resource limit returns `Error::LimitExceeded` (distinct from `Error::Malformed` for corrupt bytes; node-count and child-reference limits are checked on the raw node list before full validation), and passing event limits still returns the transaction with `ContractEvents::Refused`. Use `read_transaction_with_limits` to pass custom `Limits`.
+
+Memory and time grow with input size, so `max_transaction_size` is the main bound. In release-build measurements on constructed inputs (measured behavior, not a proven upper bound), a valid contract deployment with a dense state map takes about 1 GiB and 7 seconds to read at 4 MiB, and about 250 MiB and 1.3 seconds at 1 MiB. Lower `max_transaction_size` on a public endpoint. The node and child-reference limits change little at the default size, and matter mainly when you raise the size limit. Catching upstream panics as `Error::LedgerFailed` requires stack unwinding, so a binary built with `panic = "abort"` exits on an upstream panic.
 
 ```rust
 use midnight_decoding::{
@@ -102,7 +114,7 @@ fn show_transaction(bytes: &[u8]) -> Result<(), Error> {
 
 ### System transactions
 
-`read_system_transaction` and `read_system_transaction_with_limits` read chain-generated system transactions of any compiled-in ledger version into one version-neutral `SystemTransaction` (hash as computed by the ledger, ledger version, and `SystemTransactionKind`), using the same errors, size limit, item limit on lists, and 64 MiB reader thread containment.
+`read_system_transaction` and `read_system_transaction_with_limits` decode chain-generated system transactions for any compiled-in ledger version into one version-neutral `SystemTransaction` (ledger hash, ledger version, and `SystemTransactionKind`). They use the same error types, byte size limit, pre-decode list item limit, and 64 MiB reader thread as `read_transaction`.
 
 ```rust
 use midnight_decoding::{Error, SystemTransactionKind, read_system_transaction};
@@ -169,7 +181,7 @@ fn show_system_transaction(bytes: &[u8]) -> Result<(), Error> {
 
 ### Viewing keys
 
-On top of Read, `ViewingKey` (available when at least one ledger feature is enabled) finds the shielded outputs and transients of a read `Transaction` that a 32-byte Zswap encryption secret key can decrypt. `ViewingKey::from_bytes` validates the key against the upstream representation so an invalid key is refused with `Error::InvalidViewingKey`. The key's bytes are wiped when it is dropped and redacted in `Debug` output.
+On top of Read, `ViewingKey` (available when at least one ledger feature is enabled) finds the shielded outputs and transients of a read `Transaction` that a 32-byte Zswap encryption secret key can decrypt. `ViewingKey::from_bytes` validates the key against the upstream representation so an invalid key is refused with `Error::InvalidViewingKey`. Dropping the key wipes its bytes, and `Debug` output redacts them.
 
 Both matching methods dispatch to the upstream crates of `tx.ledger_version` and return a `DecryptedCoin` for each matched shielded output or transient, reporting its `offer` index, `position`, `kind` (`ShieldedCoinKind::Output` or `ShieldedCoinKind::Transient`), `value`, `token_type`, and `nonce`. Decryption runs inline on the caller's thread with each coin guarded separately against upstream panics. Coins without a ciphertext and ciphertexts that do not deserialize are skipped; an upstream panic stops matching and returns `Error::LedgerFailed`.
 
@@ -205,7 +217,7 @@ fn scan_shielded(
 
 ## Typed
 
-When a tool needs capabilities the neutral model leaves out (such as applying transactions to ledger state or inspecting proofs), `midnight_decoding::typed` decodes bytes into each ledger version's own upstream types and re-exports the pinned upstream crates so callers do not pin any upstream crate themselves.
+When a tool needs something the neutral model leaves out, such as applying transactions to ledger state or inspecting proofs, `midnight_decoding::typed` decodes bytes into each version's own upstream types and re-exports the pinned crates so callers do not pin them separately.
 
 - Shared upstream crates (`midnight_base_crypto`, `midnight_serialize`, `midnight_storage_core`) are re-exported once at `midnight_decoding::typed`.
 - Each compiled-in ledger version has its own module (`typed::v8` behind `ledger-8`, `typed::v9` behind `ledger-9`) with its fully instantiated `Transaction` and `SystemTransaction` types, `decode_transaction`, `decode_transaction_with_max_size`, `decode_transaction_with_limits`, `decode_system_transaction`, `decode_system_transaction_with_max_size`, and re-exports of every upstream crate for that version.
@@ -305,7 +317,7 @@ fn decode_block(block_bytes: &[u8], metadata_bytes: &[u8], events_bytes: &[u8]) 
 
 ## Following a Midnight node (`midnight-node` crate)
 
-The companion `midnight-node` crate (`crates/midnight-node`) provides an async JSON-RPC over WebSocket `Client` and stateful `Follower` with genesis-hash network verification (`Mainnet`, `Preprod`, `Preview`, or `Custom`), start from tip/origin/height/saved cursor, fork resets (or `FollowMode::Finalized` for no resets), metadata caching, and automatic reconnect with exponential backoff.
+The companion `midnight-node` crate (`crates/midnight-node`) has an async JSON-RPC over WebSocket `Client` and a stateful `Follower`. The follower checks the chain's genesis hash (`Mainnet`, `Preprod`, `Preview`, or `Custom`), starts from tip, origin, a height, or a saved cursor, handles fork resets (or stays on finalized blocks with `FollowMode::Finalized`), caches runtime metadata, and reconnects with exponential backoff.
 
 ## Requirements
 
