@@ -89,10 +89,10 @@ impl ContractEvent {
             return None;
         }
 
-        let name = &self.data[..self.data.len().min(Self::NAME_SIZE)];
+        let name = self.data.get(..self.data.len().min(Self::NAME_SIZE))?;
         let end = name.iter().rposition(|byte| *byte != 0)? + 1;
 
-        std::str::from_utf8(&name[..end])
+        std::str::from_utf8(name.get(..end)?)
             .ok()
             .filter(|text| !text.chars().any(char::is_control))
     }
