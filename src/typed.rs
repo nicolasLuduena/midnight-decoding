@@ -19,25 +19,27 @@
 //!
 //! # Safety limits and caller responsibility
 //!
-//! Typed decode enforces the same maximum transaction size limit
-//! ([`crate::DEFAULT_MAX_TRANSACTION_SIZE`], or a caller-supplied byte limit)
-//! and runs on the same dedicated 64 MiB stack thread as
+//! Typed decode runs on the same dedicated 64 MiB stack thread as
 //! [`crate::read_transaction`] and [`crate::read_system_transaction`], turning
 //! upstream panics into [`crate::Error::LedgerFailed`] and thread spawn
-//! failures into [`crate::Error::Unavailable`]. Because typed decode has no
-//! [`crate::Limits`] parameter, user-transaction decoders also enforce the
-//! fixed pre-decode [`crate::DEFAULT_MAX_NODES`] storage node count guard
-//! (and, for Ledger 8, [`crate::DEFAULT_MAX_WRITTEN_OUT_NODES`]), returning
-//! [`crate::Error::LimitExceeded`] when exceeded. System-transaction decoders
-//! do not apply storage-node guards.
+//! failures into [`crate::Error::Unavailable`].
 //!
-//! The structural item, deployment-hashing, transcript-operation, and
-//! logged-byte limits in [`crate::Limits`] apply **only to Read**
-//! ([`crate::read_transaction`], [`crate::read_transaction_with_limits`],
-//! [`crate::read_system_transaction`], and
-//! [`crate::read_system_transaction_with_limits`]). Walking the returned
-//! upstream types safely (including any structurally shared subtrees or large
-//! collections they contain) is the caller's responsibility.
+//! User-transaction decoders (`decode_transaction`,
+//! `decode_transaction_with_max_size`, and `decode_transaction_with_limits`)
+//! enforce [`crate::Limits::max_transaction_size`] (`Error::TooLarge`), plus
+//! the pre-decode storage-node guards [`crate::Limits::max_nodes`],
+//! [`crate::Limits::max_child_refs`], and (on Ledger 8)
+//! [`crate::Limits::max_written_out_nodes`] (`Error::LimitExceeded`).
+//! System-transaction decoders enforce only the byte size limit.
+//!
+//! The remaining fields in [`crate::Limits`] (`max_items`, `max_hashed_bytes`,
+//! `max_intent_hash_bytes`, `max_transcript_ops`, and `max_logged_bytes`) apply
+//! **only to Read**. Walking the returned upstream types safely (including any
+//! structurally shared subtrees or large collections they contain) is the
+//! caller's responsibility. Because upstream memory use grows roughly linearly
+//! with input size (about 490 MiB peak and ~1 s worst case at the 4 MiB
+//! default), lowering `max_transaction_size` is the main lever for a public
+//! endpoint.
 
 /// Upstream `midnight-base-crypto` crate shared by all supported ledger
 /// versions.

@@ -5,8 +5,9 @@
 //! (`coin_structure`, `ledger`, `onchain_runtime`, `storage`,
 //! `transient_crypto`, `zswap`), its `Signature` type, its `LEDGER_VERSION`,
 //! its `LOGGED` callback (`Some(fn)` for versions with typed contract events,
-//! `None` for versions with untyped logs), and its `write_intent_hash_data`
-//! function for bounded intent hashing.
+//! `None` for versions with untyped logs), its `write_intent_hash_data`
+//! function for bounded intent hashing, its `map_version_specific_update` hook,
+//! and its `check_node_graph` pre-decode guard.
 
 #[cfg(test)]
 use std::borrow::Cow;
@@ -37,7 +38,8 @@ use super::transient_crypto::curve::Fr;
 use super::transient_crypto::proofs::Proof;
 use super::zswap::{CoinCiphertext, Offer as LedgerShieldedOffer};
 use super::{
-    LEDGER_VERSION, LOGGED, Signature, map_version_specific_update, write_intent_hash_data,
+    LEDGER_VERSION, LOGGED, Signature, check_node_graph, map_version_specific_update,
+    write_intent_hash_data,
 };
 use crate::contained::ReadError;
 use crate::events::{Log, Logged};
@@ -66,46 +68,114 @@ pub(crate) fn tag() -> Cow<'static, str> {
     <Full as Tagged>::tag()
 }
 
-/// Checks the `TopoSortedNodes` length prefix after the serialization tag in
-/// `bytes` before any upstream deserialization runs.
+/// Observer invoked during [`scan_node_list`] for version-specific node-graph
+/// checks without duplicating the `TopoSortedNodes` parser.
+pub(crate) trait NodeVisitor {
+    fn on_start(&mut self, _capacity_hint: usize) {}
+    fn on_child(&mut self, _node: usize, _child: u64) -> Result<(), ReadError> {
+        Ok(())
+    }
+    fn on_node_end(&mut self) {}
+}
+
+impl NodeVisitor for () {}
+
+/// Walks the `TopoSortedNodes` byte stream after the serialization tag in
+/// `bytes` once without allocating node storage, enforcing `max_nodes` and
+/// `max_child_refs`.
 ///
-/// A serialized user transaction starts with a `Vec<TopoSortedNode>` length
-/// prefix (`u32`). Upstream allocates per-node tables and hashes every node
-/// before inspecting the transaction root, so checking the prefix first avoids
-/// unbounded memory and CPU work on hostile inputs. If the tag or length
-/// prefix cannot be read, returns `Ok(())` so upstream deserialization
-/// produces its normal malformed error.
-pub(crate) fn check_node_limit(bytes: &[u8], max_nodes: usize) -> Result<(), ReadError> {
+/// A serialized user transaction body is a `TopoSortedNodes` value: a `Vec` of
+/// nodes, each holding `child_indices: Vec<u64>` followed by `data: Vec<u8>`.
+/// Vector lengths (`u32`) and child indices (`u64`) use `midnight-serialize`'s
+/// SCALE encoding, and `data` is raw bytes. Parsing lengths and child indices
+/// with the upstream `Deserializable` implementations keeps node boundaries
+/// identical to upstream while skipping `data` bytes without copying.
+///
+/// Returns `Ok(true)` when the entire node list was scanned within limits, or
+/// `Ok(false)` if the tag or node list is truncated or malformed before any
+/// limit is exceeded so upstream produces its normal malformed error. Returning
+/// `Ok(false)` on malformed bytes is safe because upstream's
+/// `Arena::deserialize_sp` deserializes the full `TopoSortedNodes` list before
+/// running its per-node hashing and indexing loop, so malformed node lists fail
+/// before that expensive work.
+pub(crate) fn scan_node_list(
+    bytes: &[u8],
+    max_nodes: usize,
+    max_child_refs: usize,
+    visitor: &mut impl NodeVisitor,
+) -> Result<bool, ReadError> {
     let Some((_, mut body)) = crate::tags::split_tag_and_body(bytes) else {
-        return Ok(());
+        return Ok(false);
     };
 
     let Ok(node_count) = u32::deserialize(&mut body, 0) else {
-        return Ok(());
+        return Ok(false);
     };
 
-    let count = node_count as usize;
-    if count > max_nodes {
+    let max_nodes_u64 = u64::try_from(max_nodes).unwrap_or(u64::MAX);
+    if u64::from(node_count) > max_nodes_u64 {
         return Err(ReadError::LimitExceeded(format!(
-            "it holds {count} storage nodes, more than the {max_nodes} node limit"
+            "it holds {node_count} storage nodes, more than the {max_nodes} node limit"
         )));
     }
 
-    Ok(())
+    let node_count = node_count as usize;
+    // Each encoded node needs at least 2 bytes (`[0x00, 0x00]`), so cap any
+    // caller pre-allocation by what can actually fit in the remaining bytes.
+    visitor.on_start(node_count.min(body.len() / 2));
+
+    let max_child_refs_u64 = u64::try_from(max_child_refs).unwrap_or(u64::MAX);
+    let mut total_child_refs: u64 = 0;
+
+    for at in 0..node_count {
+        let Ok(child_count) = u32::deserialize(&mut body, 0) else {
+            return Ok(false);
+        };
+
+        total_child_refs += u64::from(child_count);
+        if total_child_refs > max_child_refs_u64 {
+            return Err(ReadError::LimitExceeded(format!(
+                "it holds {total_child_refs} storage node child references, more than the \
+                 {max_child_refs} child-reference limit"
+            )));
+        }
+
+        for _ in 0..child_count {
+            let Ok(child) = u64::deserialize(&mut body, 0) else {
+                return Ok(false);
+            };
+            visitor.on_child(at, child)?;
+        }
+
+        let Ok(data_len) = u32::deserialize(&mut body, 0) else {
+            return Ok(false);
+        };
+        let Ok(data_len) = usize::try_from(data_len) else {
+            return Ok(false);
+        };
+        let Some((_, rest)) = body.split_at_checked(data_len) else {
+            return Ok(false);
+        };
+        body = rest;
+
+        visitor.on_node_end();
+    }
+
+    Ok(true)
 }
 
 /// Deserializes a transaction of this ledger version (including its tag) into
 /// the upstream ledger's own transaction type without applying Read's item
-/// limits, after checking [`crate::DEFAULT_MAX_NODES`].
-pub(crate) fn decode(mut bytes: &[u8]) -> Result<Full, ReadError> {
-    check_node_limit(bytes, crate::DEFAULT_MAX_NODES)?;
+/// limits, after checking the pre-decode storage-node limits in `limits`.
+pub(crate) fn decode(mut bytes: &[u8], limits: Limits) -> Result<Full, ReadError> {
+    check_node_graph(bytes, limits)?;
     tagged_deserialize(&mut bytes).map_err(|error| ReadError::Malformed(error.to_string()))
 }
 
 /// Reads a transaction of this ledger version (including its tag) within
 /// `limits`.
 pub(crate) fn read(mut bytes: &[u8], limits: Limits) -> Result<Transaction, ReadError> {
-    check_node_limit(bytes, limits.max_nodes)?;
+    check_node_graph(bytes, limits)?;
     let transaction: Full = tagged_deserialize(&mut bytes).map_err(|error| error.to_string())?;
 
     if let LedgerTransaction::Standard(standard) = &transaction {
