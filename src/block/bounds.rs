@@ -134,30 +134,31 @@ impl Walk<'_> {
     }
 
     /// Checks, before any is walked, that `count` items of type `item`, read
-    /// `depth` levels deep, can fit: in the bytes left when each takes at
-    /// least one byte, or in the values that take no bytes left when each
-    /// takes none. Either way the check is O(1) in `count`.
+    /// `depth` levels deep, can fit, in O(1) in `count`.
+    ///
+    /// Items that take a byte or more fit in the bytes left. More items than
+    /// that fit only if they take no bytes, and then only in the values that
+    /// take no bytes left. Whether they take bytes is looked at only then:
+    /// with as many bytes left as items, the walk stops at the first item too
+    /// many in either budget, and looking at every list and array of every
+    /// item would cost as much again for each level of nesting.
     fn fits(&self, count: u64, item: u32, depth: usize, what: &str) -> Result<(), DecodeError> {
-        if count == 0 {
-            return Ok(());
-        }
-
-        if self.takes_no_bytes(item, depth)? {
-            if count > self.empty_values_left as u64 {
-                return Err(error(format!(
-                    "{what} says it holds {count} items that take no bytes, so the bytes \
-                     would make more than {MAX_EMPTY_VALUES} values that take no bytes"
-                )));
-            }
-
-            return Ok(());
-        }
-
         let left = self.input.len();
 
-        if count > left as u64 {
+        if count <= left as u64 {
+            return Ok(());
+        }
+
+        if !self.takes_no_bytes(item, depth)? {
             return Err(error(format!(
                 "{what} says it holds {count} items, but only {left} bytes are left"
+            )));
+        }
+
+        if count > self.empty_values_left as u64 {
+            return Err(error(format!(
+                "{what} says it holds {count} items that take no bytes, so the bytes \
+                 would make more than {MAX_EMPTY_VALUES} values that take no bytes"
             )));
         }
 
@@ -431,6 +432,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::block::metadata::tests::on_a_default_stack;
 
     fn tuple(types: &mut PortableRegistryBuilder, fields: Vec<u32>) -> u32 {
         let fields: Vec<UntrackedSymbol<TypeId>> = fields.into_iter().map(Into::into).collect();
@@ -454,8 +456,8 @@ mod tests {
     /// Types `levels` deep, each a pair of the one below, ending in `()`: a
     /// value of the top one takes no bytes and is 2^(levels+1) - 1 values.
     /// With `last`, the top type is that pair and then a `last`. Returns the
-    /// registry, a list of the top type, and the top type.
-    fn doubling(levels: usize, last: Option<TypeDefPrimitive>) -> (PortableRegistry, u32, u32) {
+    /// registry and a list of the top type.
+    fn doubling(levels: usize, last: Option<TypeDefPrimitive>) -> (PortableRegistry, u32) {
         let mut types = PortableRegistryBuilder::new();
         let mut below = tuple(&mut types, vec![]);
         for _ in 0..levels {
@@ -466,7 +468,7 @@ mod tests {
             below = tuple(&mut types, vec![below, after]);
         }
         let list = sequence(&mut types, below);
-        (types.finish(), list, below)
+        (types.finish(), list)
     }
 
     fn assert_quick_error(result: Result<(), DecodeError>, started: Instant, expected: &str) {
@@ -477,7 +479,7 @@ mod tests {
 
     #[test]
     fn a_list_of_a_type_making_too_many_empty_values_is_refused_quickly() {
-        let (types, list, _) = doubling(200, None);
+        let (types, list) = doubling(200, None);
         let started = Instant::now();
 
         let result = check(&types, list, &Compact(1u32).encode());
@@ -489,7 +491,7 @@ mod tests {
     fn a_list_of_a_type_taking_bytes_after_many_empty_values_is_refused_quickly() {
         // Each item is 2^200 `()` and then a byte: telling it takes bytes
         // means looking past the `()`s, which no item could be read past.
-        let (types, list, _) = doubling(200, Some(TypeDefPrimitive::U8));
+        let (types, list) = doubling(200, Some(TypeDefPrimitive::U8));
         let started = Instant::now();
 
         let result = check(&types, list, &Compact(1u32).encode());
@@ -499,7 +501,7 @@ mod tests {
 
     #[test]
     fn an_empty_list_of_a_type_making_too_many_empty_values_reads() {
-        let (types, list, _) = doubling(200, None);
+        let (types, list) = doubling(200, None);
 
         check(&types, list, &Compact(0u32).encode()).unwrap();
     }
@@ -507,7 +509,7 @@ mod tests {
     #[test]
     fn a_list_of_a_type_making_few_empty_values_reads_at_the_end_of_the_bytes() {
         // 2^5 - 1 = 31 values each, 31 items: 961 values, within the 1024.
-        let (types, list, _) = doubling(4, None);
+        let (types, list) = doubling(4, None);
 
         check(&types, list, &Compact(31u32).encode()).unwrap();
 
@@ -519,21 +521,50 @@ mod tests {
     }
 
     #[test]
-    fn a_type_holding_itself_in_a_tuple_is_too_deep_not_a_stack_overflow() {
-        let read = std::thread::Builder::new()
-            .stack_size(2 * 1024 * 1024)
-            .spawn(|| {
-                let mut types = PortableRegistryBuilder::new();
-                let looping = types.next_type_id();
-                tuple(&mut types, vec![looping, looping]);
-                let list = sequence(&mut types, looping);
-                let types = types.finish();
+    fn deeply_nested_arrays_of_one_item_cost_no_more_than_their_values() {
+        // Each item is a `u8` in 250 arrays of one: telling whether each array
+        // holds items that take bytes, at every level of every item, would
+        // look 250 levels deep about 125 times per item.
+        let mut types = PortableRegistryBuilder::new();
+        let mut item = types.register_type(Type::new(
+            Path::default(),
+            vec![],
+            TypeDefPrimitive::U8,
+            vec![],
+        ));
+        for _ in 0..250 {
+            item = types.register_type(Type::new(
+                Path::default(),
+                vec![],
+                scale_info::TypeDefArray::new(1, item.into()),
+                vec![],
+            ));
+        }
+        let list = sequence(&mut types, item);
+        let types = types.finish();
 
-                check(&types, list, &Compact(1u32).encode())
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+        let items = 10_000u32;
+        let mut bytes = Compact(items).encode();
+        bytes.resize(1024 * 1024, 0);
+        let started = Instant::now();
+
+        check(&types, list, &bytes).unwrap();
+
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
+    }
+
+    #[test]
+    fn a_type_holding_itself_in_a_tuple_is_too_deep_not_a_stack_overflow() {
+        let read = on_a_default_stack(|| {
+            let mut types = PortableRegistryBuilder::new();
+            let looping = types.next_type_id();
+            tuple(&mut types, vec![looping, looping]);
+            let list = sequence(&mut types, looping);
+            let types = types.finish();
+
+            check(&types, list, &Compact(1u32).encode())
+        });
 
         let error = read.unwrap_err().to_string();
         assert!(error.contains("256 levels"), "{error}");
