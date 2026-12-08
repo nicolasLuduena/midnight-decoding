@@ -110,10 +110,6 @@ impl Trail {
         self.newest_first().find(|block| block.height == height)
     }
 
-    fn has_height(&self, height: u64) -> bool {
-        self.block_at(height).is_some()
-    }
-
     /// Classifies where `header` stands relative to this trail.
     pub fn place(&self, header: &Header) -> Place {
         if self.contains(&header.block_ref()) {
@@ -146,7 +142,7 @@ impl Trail {
     pub fn cannot_place(&self, head: &Header) -> bool {
         let not_past = self.last().is_some_and(|last| head.number <= last.height);
 
-        not_past && !self.has_height(head.number)
+        not_past && self.block_at(head.number).is_none()
     }
 
     /// Builds the [`TooDeep`] error for a fork whose lowest found block is
