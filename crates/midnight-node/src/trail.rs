@@ -103,12 +103,11 @@ impl Trail {
 
     /// Returns the remembered block at `height`, or `None` when the trail
     /// holds no block at that height (above the last one, or dropped below the
-    /// lowest one kept).
+    /// lowest one kept). When the trail holds more than one block at
+    /// `height`, returns the newest, so that at the last height it agrees
+    /// with [`Trail::last`].
     pub fn block_at(&self, height: u64) -> Option<BlockRef> {
-        self.blocks
-            .iter()
-            .find(|block| block.height == height)
-            .copied()
+        self.newest_first().find(|block| block.height == height)
     }
 
     fn has_height(&self, height: u64) -> bool {
