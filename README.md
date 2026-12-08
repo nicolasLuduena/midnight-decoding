@@ -317,7 +317,9 @@ fn decode_block(block_bytes: &[u8], metadata_bytes: &[u8], events_bytes: &[u8]) 
 
 ## Following a Midnight node (`midnight-node` crate)
 
-The companion `midnight-node` crate (`crates/midnight-node`) has an async JSON-RPC over WebSocket `Client` and a stateful `Follower`. The follower checks the chain's genesis hash (`Mainnet`, `Preprod`, `Preview`, or `Custom`), starts from tip, origin, a height, or a saved cursor, handles fork resets (or stays on finalized blocks with `FollowMode::Finalized`), caches runtime metadata, and reconnects with exponential backoff.
+The companion `midnight-node` crate (`crates/midnight-node`) has an async JSON-RPC over WebSocket `Client` and a stateful `Follower`. The follower checks the chain's genesis hash (`Mainnet`, `Preprod`, `Preview`, or `Custom`), starts from tip, origin, a height, or a saved cursor, handles fork resets (or stays on finalized blocks with `FollowMode::Finalized`), caches runtime metadata, and reconnects with jittered exponential backoff.
+
+Each `FollowedBlock` carries its runtime metadata and runtime events. `decode_block()` and `decode_events()` read them with the runtime's parsed metadata, which the follower parses at most once per cached runtime version (`parsed_metadata()` returns the shared `Arc<Metadata>`). Use `Follower::next` in a loop, or `Follower::into_stream` for a `futures_util::Stream` of the same events. For an authenticated hosted RPC endpoint, set `FollowerConfig::headers` (or call `Client::connect_with_headers`) to send headers such as `Authorization: Bearer ...` in the WebSocket handshake.
 
 ## Requirements
 
