@@ -13,7 +13,7 @@ use midnight_decoding::block::{
 };
 use tracing::{debug, info, warn};
 
-use crate::metadata_cache::{CachedMetadata, MetadataCache, ParsedMetadata};
+use crate::metadata_cache::{MetadataCache, ParsedMetadata};
 use crate::{
     Client, Error, Found, Network, Place, RejoinError, StartOnNode, Timeouts, TooDeep, Trail,
     WebSocketLimits, WrongNetwork, find_start, rejoin,
@@ -264,7 +264,11 @@ impl FollowedBlock {
     ///
     /// Metadata the node sent that does not parse (or is not version 14 or
     /// 15) returns [`DecodeError::Malformed`]; the failure is not remembered,
-    /// and the raw bytes stay available in [`FollowedBlock::metadata`].
+    /// the raw bytes stay available in [`FollowedBlock::metadata`], and the
+    /// follower fetches that version's metadata again for the next block.
+    ///
+    /// If [`FollowedBlock::metadata`] was replaced, the new bytes are parsed
+    /// for this call alone, without affecting other blocks.
     pub fn parsed_metadata(&self) -> Result<Arc<Metadata>, DecodeError> {
         self.parsed.get_or_decode(&self.metadata)
     }
@@ -826,7 +830,7 @@ impl Follower {
             let metadata = if let Some(cached) = self.metadata_cache.get(runtime_version) {
                 cached
             } else {
-                let fetched = CachedMetadata::new(
+                let fetched = ParsedMetadata::new(
                     client
                         .block_metadata(&block.header, runtime_version)
                         .await?,
@@ -844,9 +848,9 @@ impl Follower {
             block,
             block_ref,
             runtime_version,
-            metadata: metadata.bytes,
+            metadata: metadata.bytes(),
             events,
-            parsed: metadata.parsed,
+            parsed: metadata,
         }));
 
         Ok(())
