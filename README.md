@@ -296,7 +296,7 @@ Every upstream crate that defines a serialized ledger type is pinned to an exact
 
 ## Blocks, runtime events, and outcomes (`block` feature)
 
-Enable the opt-in `block` feature to decode raw SCALE Midnight blocks and `System.Events` against V14/V15 runtime metadata, pick out Midnight user and system transactions, and settle each transaction's on-chain outcome (`Applied`, `PartlyApplied`, `Failed`, or `Unknown`):
+Enable the opt-in `block` feature to decode raw SCALE Midnight blocks and `System.Events` against V14/V15 runtime metadata, pick out Midnight user and system transactions, and settle each transaction's on-chain outcome (`Applied`, `PartlyApplied`, `Failed`, or `Unknown`, with which fallible segments the runtime events prove took effect or failed) and each system transaction's (`Applied`, `Failed`, or `Unknown`):
 
 ```rust,ignore
 use midnight_decoding::block::{Metadata, events_for_extrinsic, outcome, read_block};
@@ -311,6 +311,12 @@ fn decode_block(block_bytes: &[u8], metadata_bytes: &[u8], events_bytes: &[u8]) 
         let ext_events = events_for_extrinsic(&events, ext_idx);
         let settled = outcome::settle(tx.as_ref(), Ok(&ext_events));
         println!("extrinsic {ext_idx}: {:?}", settled.status);
+    }
+
+    for (ext_idx, _system_tx_bytes) in block.system_transactions() {
+        let ext_events = events_for_extrinsic(&events, ext_idx);
+        let status = outcome::settle_system(Ok(&ext_events));
+        println!("system extrinsic {ext_idx}: {status:?}");
     }
 }
 ```
