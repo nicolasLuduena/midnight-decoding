@@ -521,6 +521,57 @@ mod tests {
     }
 
     #[test]
+    fn a_list_of_as_many_empty_items_as_allowed_reads_and_one_more_is_refused_at_once() {
+        let mut types = PortableRegistryBuilder::new();
+        let empty = tuple(&mut types, vec![]);
+        let list = sequence(&mut types, empty);
+        let types = types.finish();
+
+        let allowed = MAX_EMPTY_VALUES as u32;
+        check(&types, list, &Compact(allowed).encode()).unwrap();
+
+        let error = check(&types, list, &Compact(allowed + 1).encode()).unwrap_err();
+        assert!(
+            error.to_string().contains(&format!(
+                "a list says it holds {} items that take no bytes",
+                allowed + 1
+            )),
+            "{error}"
+        );
+    }
+
+    /// `wrappers` structs of one field, each holding the next, around an
+    /// array of four `()`: each `()` is `wrappers + 2` levels deep.
+    fn wrapped_empty_array(wrappers: usize) -> (PortableRegistry, u32) {
+        let mut types = PortableRegistryBuilder::new();
+        let empty = tuple(&mut types, vec![]);
+        let mut outer = types.register_type(Type::new(
+            Path::default(),
+            vec![],
+            scale_info::TypeDefArray::new(4, empty.into()),
+            vec![],
+        ));
+        for _ in 0..wrappers {
+            outer = tuple(&mut types, vec![outer]);
+        }
+        (types.finish(), outer)
+    }
+
+    #[test]
+    fn an_array_of_empty_items_at_the_deepest_level_reads_at_the_end_of_the_bytes() {
+        let read = on_a_default_stack(|| {
+            let (types, deepest) = wrapped_empty_array(MAX_DEPTH - 2);
+            let (too_deep, deeper) = wrapped_empty_array(MAX_DEPTH - 1);
+
+            (check(&types, deepest, &[]), check(&too_deep, deeper, &[]))
+        });
+
+        read.0.unwrap();
+        let error = read.1.unwrap_err().to_string();
+        assert!(error.contains("256 levels"), "{error}");
+    }
+
+    #[test]
     fn deeply_nested_arrays_of_one_item_cost_no_more_than_their_values() {
         // Each item is a `u8` in 250 arrays of one: telling whether each array
         // holds items that take bytes, at every level of every item, would
