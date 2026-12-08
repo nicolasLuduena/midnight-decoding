@@ -2,15 +2,18 @@
 //! optional finalized-only mode, metadata caching, and reconnect with backoff.
 
 use std::collections::VecDeque;
+use std::fmt;
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use futures_util::{Stream, StreamExt};
 use midnight_decoding::block::{
-    Block, BlockRef, DecodeError, DecodedBlock, Hash, Header, Metadata,
+    Block, BlockRef, DecodeError, DecodedBlock, Event, Hash, Header, Metadata,
 };
 use tracing::{debug, info, warn};
 
-use crate::metadata_cache::MetadataCache;
+use crate::metadata_cache::{CachedMetadata, MetadataCache, ParsedMetadata};
 use crate::{
     Client, Error, Found, Network, Place, RejoinError, StartOnNode, Timeouts, TooDeep, Trail,
     WebSocketLimits, WrongNetwork, find_start, rejoin,
@@ -67,30 +70,90 @@ pub struct RetryPolicy {
     /// Maximum number of consecutive retries before returning an error, or
     /// `None` to retry indefinitely.
     pub max_retries: Option<usize>,
+    /// Whether to randomize each backoff delay, so that many followers cut off
+    /// by the same node restart do not all reconnect at the same instant.
+    ///
+    /// With jitter, a delay falls at random between half and all of the
+    /// exponential backoff delay (still never above `max_delay`).
+    pub jitter: bool,
 }
 
 impl Default for RetryPolicy {
+    /// 500 ms doubling up to 30 s, retrying indefinitely, with jitter.
     fn default() -> Self {
         Self {
             initial_delay: Duration::from_millis(500),
             max_delay: Duration::from_secs(30),
             max_retries: None,
+            jitter: true,
         }
     }
 }
 
 impl RetryPolicy {
-    fn delay_for(&self, attempt: usize) -> Duration {
+    /// Returns how long to wait before retry number `attempt` (counting from
+    /// `0`).
+    ///
+    /// The delay is `initial_delay * 2^attempt` (doubling at most 30 times),
+    /// capped at `max_delay`. With [`RetryPolicy::jitter`], it is then drawn at
+    /// random from the upper half of that delay. It never exceeds `max_delay`
+    /// and never overflows, whatever the inputs.
+    pub fn delay_for(&self, attempt: usize) -> Duration {
         let shift = u32::try_from(attempt).unwrap_or(u32::MAX).min(30);
         let factor = 1u32.checked_shl(shift).unwrap_or(u32::MAX);
-        self.initial_delay
+        let delay = self
+            .initial_delay
             .saturating_mul(factor)
-            .min(self.max_delay)
+            .min(self.max_delay);
+
+        if self.jitter {
+            jittered(delay, random_u128())
+        } else {
+            delay
+        }
     }
 }
 
+/// Nanoseconds per second, to rebuild a [`Duration`] from a nanosecond count.
+const NANOS_PER_SEC: u128 = 1_000_000_000;
+
+/// Picks a delay between half of `delay` and `delay` (both inclusive) from the
+/// random value `random` ("equal jitter").
+fn jittered(delay: Duration, random: u128) -> Duration {
+    let total = delay.as_nanos();
+    let floor = total / 2;
+    // `total - floor` cannot underflow, and `+ 1` cannot overflow: a
+    // `Duration` holds fewer than 2^95 nanoseconds.
+    let span = total.saturating_sub(floor).saturating_add(1);
+    let nanos = floor.saturating_add(random.checked_rem(span).unwrap_or(0));
+
+    // `nanos <= total`, so this always fits back into a `Duration`.
+    let secs = u64::try_from(nanos / NANOS_PER_SEC).unwrap_or(u64::MAX);
+    let subsec = u32::try_from(nanos % NANOS_PER_SEC).unwrap_or(0);
+    Duration::new(secs, subsec).min(delay)
+}
+
+/// Returns a random number from the standard library's randomly keyed hasher,
+/// so jitter needs no extra dependency. Each [`RandomState`] gets fresh keys,
+/// and the clock is mixed in as well.
+fn random_u128() -> u128 {
+    let clock = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+
+    let mut high = RandomState::new().build_hasher();
+    high.write_u128(clock);
+    let mut low = RandomState::new().build_hasher();
+    low.write_u128(clock);
+
+    (u128::from(high.finish()) << 64) | u128::from(low.finish())
+}
+
 /// Configuration for [`Follower`].
-#[derive(Debug, Clone)]
+///
+/// Its `Debug` output shows the names of [`FollowerConfig::headers`] but not
+/// their values, which often hold credentials.
+#[derive(Clone)]
 pub struct FollowerConfig {
     /// Node WebSocket URL (`ws://...` or `wss://...`).
     pub url: String,
@@ -113,13 +176,38 @@ pub struct FollowerConfig {
     pub max_cached_metadata: usize,
     /// WebSocket message and frame size limits for each connection.
     pub websocket_limits: WebSocketLimits,
+    /// Extra HTTP headers sent in the WebSocket handshake of every connection
+    /// (including reconnects), as `(name, value)` pairs, for example
+    /// `("Authorization", "Bearer ...")` for a hosted RPC endpoint. A name or
+    /// value that is not valid in HTTP (such as one holding a line break)
+    /// fails the connection with [`Error::Connection`].
+    pub headers: Vec<(String, String)>,
+}
+
+impl fmt::Debug for FollowerConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let header_names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+
+        f.debug_struct("FollowerConfig")
+            .field("url", &self.url)
+            .field("network", &self.network)
+            .field("start", &self.start)
+            .field("mode", &self.mode)
+            .field("remembered_blocks", &self.remembered_blocks)
+            .field("retry", &self.retry)
+            .field("timeouts", &self.timeouts)
+            .field("max_cached_metadata", &self.max_cached_metadata)
+            .field("websocket_limits", &self.websocket_limits)
+            .field("headers", &header_names)
+            .finish()
+    }
 }
 
 impl FollowerConfig {
     /// Creates a configuration with sensible defaults: [`Start::Tip`],
     /// [`FollowMode::Best`], [`DEFAULT_REMEMBERED_BLOCKS`],
-    /// [`DEFAULT_MAX_CACHED_METADATA`], default [`WebSocketLimits`], and
-    /// default retry/timeout policies.
+    /// [`DEFAULT_MAX_CACHED_METADATA`], default [`WebSocketLimits`], no extra
+    /// headers, and default retry/timeout policies.
     pub fn new(url: impl Into<String>, network: Network) -> Self {
         Self {
             url: url.into(),
@@ -131,12 +219,17 @@ impl FollowerConfig {
             timeouts: Timeouts::default(),
             max_cached_metadata: DEFAULT_MAX_CACHED_METADATA,
             websocket_limits: WebSocketLimits::default(),
+            headers: Vec::new(),
         }
     }
 }
 
 /// A block yielded by [`Follower::next`], paired with its runtime version,
 /// SCALE runtime metadata, and SCALE `System.Events` bytes.
+///
+/// [`FollowedBlock::decode_block`] and [`FollowedBlock::decode_events`] read
+/// the block with its runtime's parsed [`Metadata`], which the [`Follower`]
+/// parses at most once per cached runtime version and shares across blocks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FollowedBlock {
     /// The verified raw block (header + SCALE extrinsics).
@@ -150,6 +243,9 @@ pub struct FollowedBlock {
     pub metadata: Arc<Vec<u8>>,
     /// Raw SCALE `System.Events` bytes from the state after this block.
     pub events: Vec<u8>,
+    /// `metadata` parsed, shared with the follower's cache entry for
+    /// `runtime_version` and every other block served from it.
+    parsed: ParsedMetadata,
 }
 
 impl FollowedBlock {
@@ -157,6 +253,32 @@ impl FollowedBlock {
     /// transactions using the given parsed [`Metadata`].
     pub fn decode(&self, metadata: &Metadata) -> Result<DecodedBlock, DecodeError> {
         metadata.decode_block(&self.block.encode())
+    }
+
+    /// Returns the parsed runtime [`Metadata`] of this block.
+    ///
+    /// The metadata is parsed on the first call for a runtime version and the
+    /// result shared by every block of that version the follower serves from
+    /// its metadata cache, so later calls (on this or those blocks) return the
+    /// same [`Arc`] without parsing again.
+    ///
+    /// Metadata the node sent that does not parse (or is not version 14 or
+    /// 15) returns [`DecodeError::Malformed`]; the failure is not remembered,
+    /// and the raw bytes stay available in [`FollowedBlock::metadata`].
+    pub fn parsed_metadata(&self) -> Result<Arc<Metadata>, DecodeError> {
+        self.parsed.get_or_decode(&self.metadata)
+    }
+
+    /// Decodes this block's header, timestamp, extrinsics, and Midnight
+    /// transactions with its runtime's [`FollowedBlock::parsed_metadata`].
+    pub fn decode_block(&self) -> Result<DecodedBlock, DecodeError> {
+        self.parsed_metadata()?.decode_block(&self.block.encode())
+    }
+
+    /// Decodes this block's runtime events ([`FollowedBlock::events`]) with
+    /// its runtime's [`FollowedBlock::parsed_metadata`].
+    pub fn decode_events(&self) -> Result<Vec<Event>, DecodeError> {
+        self.parsed_metadata()?.events(&self.events)
     }
 }
 
@@ -282,6 +404,26 @@ impl Follower {
         self.trail.newest_first().collect()
     }
 
+    /// Turns this follower into a [`Stream`] of the events
+    /// [`Follower::next`] would return, in the same order.
+    ///
+    /// The stream yields a fatal [`FollowError`] once and then ends, without
+    /// reconnecting.
+    pub fn into_stream(
+        self,
+    ) -> impl Stream<Item = Result<FollowEvent, FollowError>> + Send + Unpin + 'static {
+        let events = futures_util::stream::unfold(Some(self), |follower| async move {
+            let mut follower = follower?;
+            match follower.next().await {
+                Ok(event) => Some((Ok(event), Some(follower))),
+                Err(error) => Some((Err(error), None)),
+            }
+        });
+
+        // Fused so that polling again after the end keeps returning `None`.
+        Box::pin(events).fuse()
+    }
+
     /// Yields the next [`FollowEvent`] (a block or a fork reset).
     pub async fn next(&mut self) -> Result<FollowEvent, FollowError> {
         let mut attempts = 0usize;
@@ -341,10 +483,11 @@ impl Follower {
     }
 
     async fn connect_and_prepare(&mut self) -> Result<(), StepError> {
-        let mut client = Client::connect_with_config(
+        let mut client = Client::connect_with_headers(
             &self.config.url,
             self.config.timeouts,
             self.config.websocket_limits,
+            &self.config.headers,
         )
         .await?;
 
@@ -683,14 +826,13 @@ impl Follower {
             let metadata = if let Some(cached) = self.metadata_cache.get(runtime_version) {
                 cached
             } else {
-                let bytes = Arc::new(
+                let fetched = CachedMetadata::new(
                     client
                         .block_metadata(&block.header, runtime_version)
                         .await?,
                 );
-                self.metadata_cache
-                    .insert(runtime_version, Arc::clone(&bytes));
-                bytes
+                self.metadata_cache.insert(runtime_version, fetched.clone());
+                fetched
             };
 
             (runtime_version, events, metadata)
@@ -702,10 +844,53 @@ impl Follower {
             block,
             block_ref,
             runtime_version,
-            metadata,
+            metadata: metadata.bytes,
             events,
+            parsed: metadata.parsed,
         }));
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jitter_spans_from_half_to_all_of_the_delay() {
+        let delay = Duration::from_millis(1_000);
+
+        assert_eq!(jittered(delay, 0), Duration::from_millis(500));
+        assert_eq!(jittered(delay, 500_000_000), Duration::from_millis(1_000));
+        assert_eq!(jittered(delay, 500_000_001), Duration::from_millis(500));
+        assert_eq!(jittered(delay, 250_000_000), Duration::from_millis(750));
+    }
+
+    #[test]
+    fn jitter_stays_within_the_delay_at_the_extremes() {
+        for delay in [
+            Duration::ZERO,
+            Duration::from_nanos(1),
+            Duration::from_nanos(3),
+            Duration::MAX,
+        ] {
+            for random in [0, 1, u128::from(u64::MAX), u128::MAX] {
+                let got = jittered(delay, random);
+                assert!(got <= delay, "{got:?} > {delay:?} for {random}");
+                assert!(got >= delay / 2, "{got:?} < half of {delay:?} for {random}");
+            }
+        }
+    }
+
+    #[test]
+    fn debug_of_a_config_names_headers_but_hides_their_values() {
+        let mut config = FollowerConfig::new("ws://localhost:9944", Network::Preprod);
+        config.headers = vec![("Authorization".into(), "Bearer very-secret".into())];
+
+        let shown = format!("{config:?}");
+
+        assert!(shown.contains("Authorization"), "{shown}");
+        assert!(!shown.contains("very-secret"), "{shown}");
     }
 }

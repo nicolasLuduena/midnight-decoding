@@ -13,6 +13,9 @@ use midnight_decoding::block::{Block, Hash, Header, hex_hash, json_hash};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::handshake::client::Request;
+use tokio_tungstenite::tungstenite::http::{HeaderName, HeaderValue};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
@@ -145,6 +148,22 @@ fn lost(reason: impl std::fmt::Display) -> Error {
     Error::Connection(reason.to_string())
 }
 
+/// Builds the WebSocket handshake request for `url` with `headers` added.
+fn handshake_request(url: &str, headers: &[(String, String)]) -> Result<Request, Error> {
+    let mut request = url.into_client_request().map_err(lost)?;
+
+    for (name, value) in headers {
+        let header = HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| lost(format!("invalid HTTP header name {name:?}")))?;
+        // The value often holds a credential, so it is left out of the error.
+        let value = HeaderValue::from_str(value)
+            .map_err(|_| lost(format!("invalid value for HTTP header {name:?}")))?;
+        request.headers_mut().append(header, value);
+    }
+
+    Ok(request)
+}
+
 impl Client {
     /// Connects to a Midnight node at a `ws://` or `wss://` URL using default
     /// [`Timeouts`].
@@ -165,10 +184,28 @@ impl Client {
         timeouts: Timeouts,
         limits: WebSocketLimits,
     ) -> Result<Self, Error> {
+        Self::connect_with_headers(url, timeouts, limits, &[]).await
+    }
+
+    /// Connects to a Midnight node at a `ws://` or `wss://` URL with custom
+    /// [`Timeouts`] and [`WebSocketLimits`], sending `headers` as extra HTTP
+    /// headers in the WebSocket handshake (for example
+    /// `("Authorization", "Bearer ...")` for a hosted RPC endpoint).
+    ///
+    /// A header name or value that is not valid in HTTP (such as one holding
+    /// a line break) fails with [`Error::Connection`] before anything is sent.
+    /// The error names the header but never repeats its value.
+    pub async fn connect_with_headers(
+        url: &str,
+        timeouts: Timeouts,
+        limits: WebSocketLimits,
+        headers: &[(String, String)],
+    ) -> Result<Self, Error> {
         ensure_tls_provider();
 
+        let request = handshake_request(url, headers)?;
         let connecting =
-            tokio_tungstenite::connect_async_with_config(url, Some(limits.config()), false);
+            tokio_tungstenite::connect_async_with_config(request, Some(limits.config()), false);
         let (socket, _) = tokio::time::timeout(timeouts.connect, connecting)
             .await
             .map_err(|_| lost(format!("timed out connecting to {url}")))?
