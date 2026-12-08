@@ -710,7 +710,11 @@ pub(super) mod tests {
     /// The metadata of the Midnight preprod runtime, spec version 2001100.
     pub(in crate::block) fn preprod_metadata() -> Metadata {
         let hex_str = include_str!("../../tests/fixtures/preprod_metadata.hex");
-        let bytes = hex::decode(hex_str.trim().trim_start_matches("0x")).unwrap();
+        let bytes = hex::decode({
+            let t = hex_str.trim();
+            t.strip_prefix("0x").unwrap_or(t)
+        })
+        .unwrap();
 
         Metadata::decode(&bytes).unwrap()
     }
@@ -729,13 +733,9 @@ pub(super) mod tests {
     /// The value of `System.Events` in the state of the preprod block at
     /// `height`, as a preprod node gives it.
     pub(in crate::block) fn preprod_events(height: u64) -> Vec<u8> {
-        hex::decode(
-            fixture(height)["events"]
-                .as_str()
-                .unwrap()
-                .trim_start_matches("0x"),
-        )
-        .unwrap()
+        let fixture = fixture(height);
+        let text = fixture["events"].as_str().unwrap();
+        hex::decode(text.strip_prefix("0x").unwrap_or(text)).unwrap()
     }
 
     /// The preprod block at `height`, as the chain stores it.
@@ -1444,7 +1444,11 @@ mod hardening_tests {
 
     fn preprod_metadata_bytes() -> Vec<u8> {
         let hex_str = include_str!("../../tests/fixtures/preprod_metadata.hex");
-        hex::decode(hex_str.trim().trim_start_matches("0x")).unwrap()
+        hex::decode({
+            let t = hex_str.trim();
+            t.strip_prefix("0x").unwrap_or(t)
+        })
+        .unwrap()
     }
 
     #[test]
