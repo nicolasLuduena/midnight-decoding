@@ -107,25 +107,33 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
+      # The fuzz workspace is not built in CI; fail if its lockfile is stale so
+      # the audit below reads what `cargo fuzz` would actually build.
+      - run: cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
       # Checks every crate in Cargo.lock (and the fuzz workspace's lockfile)
-      # against the RustSec advisory database. Vulnerabilities fail the job;
-      # accepted advisories are listed with a reason in .cargo/audit.toml.
-      - run: cargo audit --file Cargo.lock
-      - run: cargo audit --file fuzz/Cargo.lock
+      # against the RustSec advisory database. Vulnerabilities, unsound
+      # crates, and yanked versions fail the job; accepted advisories are
+      # listed with a reason in .cargo/audit.toml.
+      - run: cargo audit --file Cargo.lock --deny unsound --deny yanked
+      - run: cargo audit --file fuzz/Cargo.lock --deny unsound --deny yanked
 
   public-api:
     name: Public API snapshot
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # cargo-public-api reads nightly rustdoc JSON; pin both so the rustdoc
-      # JSON format and the snapshot rendering stay in step.
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: nightly-2026-12-07
+      # Install the tool with stable first: if no prebuilt binary is available
+      # it is compiled from source, and that should not depend on nightly.
+      - uses: dtolnay/rust-toolchain@1.95
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-public-api@0.53.0
+      # cargo-public-api reads nightly rustdoc JSON; pin both so the rustdoc
+      # JSON format and the snapshot rendering stay in step. This step makes
+      # the pinned nightly the default toolchain for the check below.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-12-07
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: ci-public-api

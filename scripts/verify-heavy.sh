@@ -144,7 +144,6 @@ corpus_root = repo_root / "fuzz" / "corpus"
 BLOCK_TARGETS = {"block_decode", "read_block"}
 EVENTS_TARGETS = {"block_events"}
 METADATA_TARGETS = {"metadata_decode"}
-METADATA_FIXTURE = "preprod_metadata.hex"
 
 # Deterministic valid Jubjub scalar (1 in little-endian) + 32-byte coin public key
 # so viewing_key seeds immediately decode real transactions and exercise matching.
@@ -158,16 +157,13 @@ def unhex(text):
     return bytes.fromhex("".join(text.split()))
 
 
-transactions = {
-    f"seed_{path.stem}": unhex(path.read_text(encoding="utf-8"))
-    for path in sorted(fixtures_dir.glob("*.hex"))
-    if path.name != METADATA_FIXTURE
-}
-metadata = {
-    f"seed_{pathlib.Path(METADATA_FIXTURE).stem}": unhex(
-        (fixtures_dir / METADATA_FIXTURE).read_text(encoding="utf-8")
-    )
-}
+# Runtime metadata fixtures are named `*_metadata.hex`; every other `.hex`
+# fixture is a serialized (system) transaction.
+transactions = {}
+metadata = {}
+for path in sorted(fixtures_dir.glob("*.hex")):
+    kind = metadata if path.stem.endswith("_metadata") else transactions
+    kind[f"seed_{path.stem}"] = unhex(path.read_text(encoding="utf-8"))
 blocks = {}
 events = {}
 for entry in json.loads((fixtures_dir / "preprod_blocks.json").read_text(encoding="utf-8")):

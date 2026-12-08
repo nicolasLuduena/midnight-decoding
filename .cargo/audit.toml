@@ -8,14 +8,19 @@
 
 [advisories]
 ignore = [
-    # crypto-bigint 0.5.5 (via k256 / elliptic-curve 0.13 in midnight-curves):
-    # timing variability in operations meant to be constant-time; patched only
-    # in >= 0.7.6. This crate decodes public chain data and does no secp256k1
-    # arithmetic on secrets.
+    # crypto-bigint 0.5.5 (via elliptic-curve 0.13 for k256 / p256 in
+    # midnight-curves): timing variability in operations meant to be
+    # constant-time; patched only in >= 0.7.6. This crate decodes public chain
+    # data and does no k256 / p256 arithmetic on secrets (`ViewingKey` uses
+    # Jubjub). Callers doing secret-key arithmetic through the re-exported
+    # `typed` upstream crates inherit this advisory.
     "RUSTSEC-2026-0387",
     # curve25519-dalek 4.1.3 (via midnight-curves): wrong scalar multiplication
-    # results on the AVX-512 backend, which 4.1.x selects only when compiled
-    # with a nightly compiler. Library builds use stable Rust (rust-version
-    # 1.95); patched only in >= 5.1.0.
+    # results on the AVX-512 backend, which 4.1.x selects at runtime only when
+    # compiled with a nightly compiler and run on an AVX-512 IFMA CPU; patched
+    # only in >= 5.1.0. CI and the test suites build with stable Rust; the
+    # nightly `cargo fuzz` builds are local test harnesses only. A downstream
+    # crate building with nightly can opt out with
+    # `--cfg curve25519_dalek_backend="serial"`, as the advisory describes.
     "RUSTSEC-2026-0620",
 ]
