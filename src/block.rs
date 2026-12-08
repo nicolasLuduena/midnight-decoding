@@ -28,6 +28,70 @@ pub use events::{Event, Phase};
 pub use metadata::{Call, Extrinsic, Metadata};
 pub use raw::{Block, BlockRef, Hash, Header, hex_hash, json_hash, parse_hash};
 
+/// Default maximum size of a SCALE-encoded block, in bytes: 16 MiB.
+///
+/// Midnight preprod blocks are a few kilobytes to a few hundred kilobytes, and
+/// a Substrate block is bounded by the runtime's block length limit (5 MiB in
+/// the default Substrate configuration). Used by [`Block::decode`],
+/// [`read_block`], and [`Metadata::decode_block`].
+pub const DEFAULT_MAX_BLOCK_SIZE: usize = 16 << 20;
+
+/// Default maximum size of SCALE-encoded runtime metadata, in bytes: 16 MiB.
+///
+/// The Midnight preprod runtime's metadata is about 118 KiB; large Substrate
+/// runtimes publish well under 2 MiB. Used by [`Metadata::decode`].
+pub const DEFAULT_MAX_METADATA_SIZE: usize = 16 << 20;
+
+/// Default maximum size of a block's SCALE-encoded `System.Events`, in bytes:
+/// 16 MiB.
+///
+/// Midnight preprod blocks record a few kilobytes of events. Used by
+/// [`Metadata::events`].
+pub const DEFAULT_MAX_EVENTS_SIZE: usize = 16 << 20;
+
+/// Byte-size limits checked before decoding untrusted block, runtime
+/// metadata, and runtime event bytes.
+///
+/// Each limit is checked against the input's length before anything is
+/// decoded or allocated; an input over its limit fails with
+/// [`DecodeError::TooLarge`]. Start from [`BlockLimits::default`] and lower
+/// the fields that matter to you.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct BlockLimits {
+    /// Maximum SCALE-encoded block size, in bytes. Defaults to
+    /// [`DEFAULT_MAX_BLOCK_SIZE`].
+    pub max_block_size: usize,
+    /// Maximum SCALE-encoded runtime metadata size, in bytes. Defaults to
+    /// [`DEFAULT_MAX_METADATA_SIZE`].
+    pub max_metadata_size: usize,
+    /// Maximum SCALE-encoded `System.Events` size, in bytes. Defaults to
+    /// [`DEFAULT_MAX_EVENTS_SIZE`].
+    pub max_events_size: usize,
+}
+
+impl Default for BlockLimits {
+    fn default() -> Self {
+        Self {
+            max_block_size: DEFAULT_MAX_BLOCK_SIZE,
+            max_metadata_size: DEFAULT_MAX_METADATA_SIZE,
+            max_events_size: DEFAULT_MAX_EVENTS_SIZE,
+        }
+    }
+}
+
+/// Fails with [`DecodeError::TooLarge`] when `bytes` is longer than `limit`.
+fn check_size(bytes: &[u8], limit: usize) -> Result<(), DecodeError> {
+    if bytes.len() > limit {
+        return Err(DecodeError::TooLarge {
+            size: bytes.len(),
+            limit,
+        });
+    }
+
+    Ok(())
+}
+
 /// The node's pallet for Midnight user transactions and transaction events.
 pub const MIDNIGHT_PALLET: &str = "Midnight";
 
@@ -79,6 +143,16 @@ pub enum DecodeError {
         block: u32,
         /// Spec version recorded in the metadata's `System.Version` constant.
         metadata: u32,
+    },
+
+    /// The input is longer than the configured byte-size limit. It was
+    /// rejected before anything was decoded.
+    #[error("the input takes {size} bytes, more than the {limit}-byte limit")]
+    TooLarge {
+        /// Actual length of the input slice, in bytes.
+        size: usize,
+        /// Configured maximum length, in bytes.
+        limit: usize,
     },
 
     /// The bytes are malformed, truncated, exceed safety bounds, or do not
@@ -192,8 +266,25 @@ pub fn events_for_extrinsic(events: &[Event], extrinsic_index: u32) -> Vec<&Even
 /// `metadata.spec_version()` (when present), decodes every extrinsic with
 /// bounded SCALE decoding, extracts the block timestamp from `Timestamp.set`,
 /// and picks out Midnight user and system transactions as raw bytes.
+///
+/// Fails with [`DecodeError::TooLarge`] when `bytes` is longer than
+/// [`DEFAULT_MAX_BLOCK_SIZE`]; use [`read_block_with_limits`] to choose the
+/// limit.
 pub fn read_block(bytes: &[u8], metadata: &Metadata) -> Result<DecodedBlock, DecodeError> {
-    let raw = Block::decode(bytes)?;
+    read_block_with_limits(bytes, metadata, BlockLimits::default())
+}
+
+/// Like [`read_block`], with `limits.max_block_size` in place of
+/// [`DEFAULT_MAX_BLOCK_SIZE`].
+///
+/// The size is checked before anything is decoded: a longer input fails with
+/// [`DecodeError::TooLarge`]. The other fields of `limits` are not used.
+pub fn read_block_with_limits(
+    bytes: &[u8],
+    metadata: &Metadata,
+    limits: BlockLimits,
+) -> Result<DecodedBlock, DecodeError> {
+    let raw = Block::decode_with_max_size(bytes, limits.max_block_size)?;
     let hash = raw.header.hash();
     let block_runtime = raw.header.runtime_version();
 

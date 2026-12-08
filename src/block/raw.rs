@@ -199,8 +199,19 @@ impl Block {
     /// Decodes a block from its SCALE bytes, matching [`Block::encode`].
     ///
     /// Every length and count in the untrusted input is checked against the
-    /// remaining bytes before allocating.
+    /// remaining bytes before allocating. Fails with
+    /// [`DecodeError::TooLarge`] when `bytes` is longer than
+    /// [`super::DEFAULT_MAX_BLOCK_SIZE`]; use [`Block::decode_with_max_size`]
+    /// to choose the limit.
     pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+        Self::decode_with_max_size(bytes, super::DEFAULT_MAX_BLOCK_SIZE)
+    }
+
+    /// Like [`Block::decode`], failing with [`DecodeError::TooLarge`] before
+    /// decoding anything when `bytes` is longer than `max_size`.
+    pub fn decode_with_max_size(bytes: &[u8], max_size: usize) -> Result<Self, DecodeError> {
+        super::check_size(bytes, max_size)?;
+
         let mut input = Input(bytes);
 
         let header = Header {
