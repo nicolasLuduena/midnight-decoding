@@ -6,8 +6,9 @@
 /// Used by [`crate::read_transaction`], [`crate::read_system_transaction`],
 /// `typed::v8::decode_transaction`, `typed::v8::decode_system_transaction`,
 /// `typed::v9::decode_transaction`, and `typed::v9::decode_system_transaction`.
-/// Typed decode's `*_with_max_size` and `decode_transaction_with_limits`
-/// functions let callers override this byte limit.
+/// Typed decode's `*_with_max_size`, `decode_transaction_with_limits`, and
+/// `decode_system_transaction_with_limits` functions let callers override this
+/// byte limit.
 ///
 /// Upstream memory use and time grow roughly linearly with input size (about
 /// 250 MiB per MiB for a valid contract deployment with a dense state map; see
@@ -22,6 +23,15 @@ pub const DEFAULT_MAX_TRANSACTION_SIZE: usize = 4 << 20;
 /// inputs and outputs, shielded offers and their coins and deltas, and Dust
 /// spends and registrations. Under initial Ledger 8 and Ledger 9 block limits,
 /// no valid block can hold a transaction near this count.
+///
+/// For system transactions, bounds each list (`DistributeNight` and treasury
+/// payment outputs, `CNightGeneratesDustUpdate` events). It is checked from
+/// the raw list-length prefix before upstream deserialization in both Read
+/// ([`crate::read_system_transaction`]) and typed system decode
+/// (`typed::v8::decode_system_transaction`,
+/// `typed::v9::decode_system_transaction`), and callers can configure it via
+/// [`Limits::max_items`] (`typed::v8::decode_system_transaction_with_limits`,
+/// `typed::v9::decode_system_transaction_with_limits`).
 pub const DEFAULT_MAX_ITEMS: usize = 10_000;
 
 /// Default maximum bytes hashed across contract deployments in a single
@@ -128,9 +138,11 @@ pub const DEFAULT_MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
 /// against `max_hashed_bytes`, or heavily shared subtrees against Ledger 8's
 /// `max_written_out_nodes`). Callers can adjust individual fields
 /// and pass the struct to [`crate::read_transaction_with_limits`],
-/// [`crate::read_system_transaction_with_limits`], or typed user-transaction
+/// [`crate::read_system_transaction_with_limits`], typed user-transaction
 /// decoders (`typed::v8::decode_transaction_with_limits` and
-/// `typed::v9::decode_transaction_with_limits`). More fields may be added in
+/// `typed::v9::decode_transaction_with_limits`), or typed system-transaction
+/// decoders (`typed::v8::decode_system_transaction_with_limits` and
+/// `typed::v9::decode_system_transaction_with_limits`). More fields may be added in
 /// later versions, so start from [`Limits::default`] and modify fields rather
 /// than writing a struct literal.
 ///
@@ -164,7 +176,11 @@ pub const DEFAULT_MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
 ///   `max_intent_hash_bytes`, `max_transcript_ops`, and `max_logged_bytes`)
 ///   apply only to Read; walking returned upstream types is the caller's
 ///   responsibility.
-/// - Typed system-transaction decoders enforce only the byte size limit.
+/// - Typed system-transaction decoders (`typed::v8::decode_system_transaction*`
+///   and `typed::v9::decode_system_transaction*`) enforce
+///   `max_transaction_size` and `max_items`, checking each list-length prefix
+///   before upstream deserialization; the other fields do not apply to system
+///   transactions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Limits {
@@ -178,7 +194,8 @@ pub struct Limits {
     pub max_transaction_size: usize,
     /// Maximum total items across intents, contract actions, maintenance
     /// sub-updates, unshielded coins, shielded offers and their coins and
-    /// deltas, and Dust actions, or across lists inside a system transaction.
+    /// deltas, and Dust actions, or in any single list inside a system
+    /// transaction (checked from the raw length prefix before decoding).
     pub max_items: usize,
     /// Maximum total bytes hashed across contract deployments in one
     /// transaction to compute deployment addresses.

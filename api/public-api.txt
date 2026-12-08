@@ -13,6 +13,7 @@ pub use midnight_decoding::typed::v8::midnight_storage
 pub use midnight_decoding::typed::v8::midnight_transient_crypto
 pub use midnight_decoding::typed::v8::midnight_zswap
 pub fn midnight_decoding::typed::v8::decode_system_transaction(&[u8]) -> core::result::Result<midnight_decoding::typed::v8::SystemTransaction, midnight_decoding::Error>
+pub fn midnight_decoding::typed::v8::decode_system_transaction_with_limits(&[u8], midnight_decoding::Limits) -> core::result::Result<midnight_decoding::typed::v8::SystemTransaction, midnight_decoding::Error>
 pub fn midnight_decoding::typed::v8::decode_system_transaction_with_max_size(&[u8], usize) -> core::result::Result<midnight_decoding::typed::v8::SystemTransaction, midnight_decoding::Error>
 pub fn midnight_decoding::typed::v8::decode_transaction(&[u8]) -> core::result::Result<midnight_decoding::typed::v8::Transaction, midnight_decoding::Error>
 pub fn midnight_decoding::typed::v8::decode_transaction_with_limits(&[u8], midnight_decoding::Limits) -> core::result::Result<midnight_decoding::typed::v8::Transaction, midnight_decoding::Error>
@@ -29,6 +30,7 @@ pub use midnight_decoding::typed::v9::midnight_storage
 pub use midnight_decoding::typed::v9::midnight_transient_crypto
 pub use midnight_decoding::typed::v9::midnight_zswap
 pub fn midnight_decoding::typed::v9::decode_system_transaction(&[u8]) -> core::result::Result<midnight_decoding::typed::v9::SystemTransaction, midnight_decoding::Error>
+pub fn midnight_decoding::typed::v9::decode_system_transaction_with_limits(&[u8], midnight_decoding::Limits) -> core::result::Result<midnight_decoding::typed::v9::SystemTransaction, midnight_decoding::Error>
 pub fn midnight_decoding::typed::v9::decode_system_transaction_with_max_size(&[u8], usize) -> core::result::Result<midnight_decoding::typed::v9::SystemTransaction, midnight_decoding::Error>
 pub fn midnight_decoding::typed::v9::decode_transaction(&[u8]) -> core::result::Result<midnight_decoding::typed::v9::Transaction, midnight_decoding::Error>
 pub fn midnight_decoding::typed::v9::decode_transaction_with_limits(&[u8], midnight_decoding::Limits) -> core::result::Result<midnight_decoding::typed::v9::Transaction, midnight_decoding::Error>

@@ -26,17 +26,23 @@ use crate::{
 };
 
 /// Deserializes a system transaction of this ledger version (including its
-/// tag) into the upstream ledger's own type without applying Read's item
-/// limits.
-pub(crate) fn decode(mut bytes: &[u8]) -> Result<LedgerSystemTransaction, ReadError> {
+/// tag) into the upstream ledger's own type after checking every list-length
+/// prefix against `max_items` from the raw bytes.
+///
+/// The check runs before upstream `Vec<T>::deserialize` can pre-allocate from
+/// a forged length prefix, so both Read and typed decode share one guard.
+pub(crate) fn decode(
+    mut bytes: &[u8],
+    max_items: usize,
+) -> Result<LedgerSystemTransaction, ReadError> {
+    check_list_lengths_before_decode(bytes, max_items)?;
     tagged_deserialize(&mut bytes).map_err(|error| ReadError::Malformed(error.to_string()))
 }
 
 /// Reads a system transaction of this ledger version (including its tag)
 /// within `limits`.
 pub(crate) fn read(bytes: &[u8], limits: Limits) -> Result<SystemTransaction, ReadError> {
-    check_list_lengths_before_decode(bytes, limits.max_items)?;
-    let tx = decode(bytes)?;
+    let tx = decode(bytes, limits.max_items)?;
     within_budget(&tx, limits.max_items)?;
 
     let hash = tx.transaction_hash().0.0;

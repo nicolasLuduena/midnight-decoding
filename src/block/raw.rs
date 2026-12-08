@@ -199,8 +199,19 @@ impl Block {
     /// Decodes a block from its SCALE bytes, matching [`Block::encode`].
     ///
     /// Every length and count in the untrusted input is checked against the
-    /// remaining bytes before allocating.
+    /// remaining bytes before allocating. Fails with
+    /// [`DecodeError::TooLarge`] when `bytes` is longer than
+    /// [`super::DEFAULT_MAX_BLOCK_SIZE`]; use [`Block::decode_with_max_size`]
+    /// to choose the limit.
     pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+        Self::decode_with_max_size(bytes, super::DEFAULT_MAX_BLOCK_SIZE)
+    }
+
+    /// Like [`Block::decode`], failing with [`DecodeError::TooLarge`] before
+    /// decoding anything when `bytes` is longer than `max_size`.
+    pub fn decode_with_max_size(bytes: &[u8], max_size: usize) -> Result<Self, DecodeError> {
+        super::check_size(bytes, max_size)?;
+
         let mut input = Input(bytes);
 
         let header = Header {
@@ -369,7 +380,7 @@ fn json_bytes(value: &Value) -> Result<Vec<u8>, DecodeError> {
         .as_str()
         .ok_or_else(|| malformed(format!("expected hex, got {value}")))?;
 
-    hex::decode(text.trim_start_matches("0x"))
+    hex::decode(text.strip_prefix("0x").unwrap_or(text))
         .map_err(|error| malformed(format!("invalid hex: {error}")))
 }
 
@@ -384,7 +395,7 @@ pub fn json_hash(value: &Value) -> Result<Hash, DecodeError> {
 /// Parses a block number from a JSON hex string or unsigned integer.
 fn json_number(value: &Value) -> Result<u64, DecodeError> {
     match value {
-        Value::String(text) => u64::from_str_radix(text.trim_start_matches("0x"), 16)
+        Value::String(text) => u64::from_str_radix(text.strip_prefix("0x").unwrap_or(text), 16)
             .map_err(|error| malformed(format!("invalid block number {text}: {error}"))),
         other => other
             .as_u64()
@@ -529,5 +540,53 @@ mod tests {
         assert_eq!(json_number(&Value::from("0x3392bb")).unwrap(), 3_379_899);
         assert_eq!(json_number(&Value::from(7)).unwrap(), 7);
         assert!(json_number(&Value::from("0xzz")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod hex_prefix_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn header_json(number: &str, log: &str) -> Value {
+        let hash = format!("0x{}", "00".repeat(32));
+        json!({
+            "parentHash": hash,
+            "number": number,
+            "stateRoot": hash,
+            "extrinsicsRoot": hash,
+            "digest": { "logs": [log] },
+        })
+    }
+
+    #[test]
+    fn a_header_with_one_0x_prefix_reads() {
+        let header = Header::from_json(&header_json("0x10", "0x0400")).unwrap();
+
+        assert_eq!(header.number, 16);
+        assert_eq!(header.digest, vec![vec![0x04, 0x00]]);
+    }
+
+    #[test]
+    fn a_block_number_prefixed_0x_twice_is_malformed() {
+        let error = Header::from_json(&header_json("0x0x10", "0x0400")).unwrap_err();
+
+        assert!(matches!(error, DecodeError::Malformed(_)), "{error:?}");
+    }
+
+    #[test]
+    fn a_digest_log_or_extrinsic_prefixed_0x_twice_is_malformed() {
+        let error = Header::from_json(&header_json("0x10", "0x0x0400")).unwrap_err();
+        assert!(matches!(error, DecodeError::Malformed(_)), "{error:?}");
+
+        let block = json!({
+            "block": {
+                "header": header_json("0x10", "0x0400"),
+                "extrinsics": ["0x0x0400"],
+            }
+        });
+        let error = Block::from_json(&block).unwrap_err();
+        assert!(matches!(error, DecodeError::Malformed(_)), "{error:?}");
     }
 }

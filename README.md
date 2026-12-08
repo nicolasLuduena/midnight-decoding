@@ -220,8 +220,8 @@ fn scan_shielded(
 When a tool needs something the neutral model leaves out, such as applying transactions to ledger state or inspecting proofs, `midnight_decoding::typed` decodes bytes into each version's own upstream types and re-exports the pinned crates so callers do not pin them separately.
 
 - Shared upstream crates (`midnight_base_crypto`, `midnight_serialize`, `midnight_storage_core`) are re-exported once at `midnight_decoding::typed`.
-- Each compiled-in ledger version has its own module (`typed::v8` behind `ledger-8`, `typed::v9` behind `ledger-9`) with its fully instantiated `Transaction` and `SystemTransaction` types, `decode_transaction`, `decode_transaction_with_max_size`, `decode_transaction_with_limits`, `decode_system_transaction`, `decode_system_transaction_with_max_size`, and re-exports of every upstream crate for that version.
-- Typed user-transaction decoders enforce `max_transaction_size` (`Error::TooLarge`), plus `max_nodes`, `max_child_refs`, and Ledger 8's `max_written_out_nodes` (`Error::LimitExceeded`), all configurable via `decode_transaction_with_limits`, and run on the same dedicated 64 MiB stack thread as Read. System-transaction decoders enforce only the byte size limit. The item, hashing, transcript, and logged-byte limits in `Limits` apply only to Read; walking upstream types is the caller's responsibility.
+- Each compiled-in ledger version has its own module (`typed::v8` behind `ledger-8`, `typed::v9` behind `ledger-9`) with its fully instantiated `Transaction` and `SystemTransaction` types, `decode_transaction`, `decode_transaction_with_max_size`, `decode_transaction_with_limits`, `decode_system_transaction`, `decode_system_transaction_with_max_size`, `decode_system_transaction_with_limits`, and re-exports of every upstream crate for that version.
+- Typed user-transaction decoders enforce `max_transaction_size` (`Error::TooLarge`), plus `max_nodes`, `max_child_refs`, and Ledger 8's `max_written_out_nodes` (`Error::LimitExceeded`), all configurable via `decode_transaction_with_limits`, and run on the same dedicated 64 MiB stack thread as Read. System-transaction decoders enforce `max_transaction_size` (`Error::TooLarge`) and check each list-length prefix against `max_items` (`Error::LimitExceeded`) before upstream deserialization, both configurable via `decode_system_transaction_with_limits`. The hashing, transcript, and logged-byte limits in `Limits` (and `max_items` for user transactions) apply only to Read; walking upstream types is the caller's responsibility.
 
 ```rust
 use midnight_decoding::typed::midnight_base_crypto::hash::HashOutput;
@@ -317,7 +317,9 @@ fn decode_block(block_bytes: &[u8], metadata_bytes: &[u8], events_bytes: &[u8]) 
 
 ## Following a Midnight node (`midnight-node` crate)
 
-The companion `midnight-node` crate (`crates/midnight-node`) has an async JSON-RPC over WebSocket `Client` and a stateful `Follower`. The follower checks the chain's genesis hash (`Mainnet`, `Preprod`, `Preview`, or `Custom`), starts from tip, origin, a height, or a saved cursor, handles fork resets (or stays on finalized blocks with `FollowMode::Finalized`), caches runtime metadata, and reconnects with exponential backoff.
+The companion `midnight-node` crate (`crates/midnight-node`) has an async JSON-RPC over WebSocket `Client` and a stateful `Follower`. The follower checks the chain's genesis hash (`Mainnet`, `Preprod`, `Preview`, or `Custom`), starts from tip, origin, a height, or a saved cursor, handles fork resets (or stays on finalized blocks with `FollowMode::Finalized`), caches runtime metadata, and reconnects with jittered exponential backoff.
+
+Each `FollowedBlock` carries its runtime metadata and runtime events. `decode_block()` and `decode_events()` read them with the runtime's parsed metadata, which the follower parses at most once per cached runtime version (`parsed_metadata()` returns the shared `Arc<Metadata>`). Use `Follower::next` in a loop, or `Follower::into_stream` for a `futures_util::Stream` of the same events. For an authenticated hosted RPC endpoint, set `FollowerConfig::headers` (or call `Client::connect_with_headers`) to send headers such as `Authorization: Bearer ...` in the WebSocket handshake.
 
 ## Requirements
 
