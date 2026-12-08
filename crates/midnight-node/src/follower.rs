@@ -107,7 +107,7 @@ impl RetryPolicy {
             .min(self.max_delay);
 
         if self.jitter {
-            jittered(delay, random_u128())
+            jittered(delay, random_u64())
         } else {
             delay
         }
@@ -118,14 +118,15 @@ impl RetryPolicy {
 const NANOS_PER_SEC: u128 = 1_000_000_000;
 
 /// Picks a delay between half of `delay` and `delay` (both inclusive) from the
-/// random value `random` ("equal jitter").
-fn jittered(delay: Duration, random: u128) -> Duration {
+/// random value `random` ("equal jitter"). Past 2^64 nanoseconds (about 584
+/// years) of spread, only the lower part of the range is reachable.
+fn jittered(delay: Duration, random: u64) -> Duration {
     let total = delay.as_nanos();
     let floor = total / 2;
     // `total - floor` cannot underflow, and `+ 1` cannot overflow: a
     // `Duration` holds fewer than 2^95 nanoseconds.
     let span = total.saturating_sub(floor).saturating_add(1);
-    let nanos = floor.saturating_add(random.checked_rem(span).unwrap_or(0));
+    let nanos = floor.saturating_add(u128::from(random).checked_rem(span).unwrap_or(0));
 
     // `nanos <= total`, so this always fits back into a `Duration`.
     let secs = u64::try_from(nanos / NANOS_PER_SEC).unwrap_or(u64::MAX);
@@ -136,17 +137,14 @@ fn jittered(delay: Duration, random: u128) -> Duration {
 /// Returns a random number from the standard library's randomly keyed hasher,
 /// so jitter needs no extra dependency. Each [`RandomState`] gets fresh keys,
 /// and the clock is mixed in as well.
-fn random_u128() -> u128 {
+fn random_u64() -> u64 {
     let clock = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
 
-    let mut high = RandomState::new().build_hasher();
-    high.write_u128(clock);
-    let mut low = RandomState::new().build_hasher();
-    low.write_u128(clock);
-
-    (u128::from(high.finish()) << 64) | u128::from(low.finish())
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u128(clock);
+    hasher.finish()
 }
 
 /// Configuration for [`Follower`].
@@ -879,7 +877,7 @@ mod tests {
             Duration::from_nanos(3),
             Duration::MAX,
         ] {
-            for random in [0, 1, u128::from(u64::MAX), u128::MAX] {
+            for random in [0, 1, u64::MAX / 2, u64::MAX] {
                 let got = jittered(delay, random);
                 assert!(got <= delay, "{got:?} > {delay:?} for {random}");
                 assert!(got >= delay / 2, "{got:?} < half of {delay:?} for {random}");

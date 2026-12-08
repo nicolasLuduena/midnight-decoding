@@ -266,6 +266,22 @@ mod tests {
     }
 
     #[test]
+    fn debug_shows_the_parse_state_without_the_metadata() {
+        let unparsed = bytes("not metadata");
+        assert_eq!(format!("{unparsed:?}"), r#"ParsedMetadata("not parsed")"#);
+
+        assert!(unparsed.get_or_decode(&unparsed.bytes()).is_err());
+        assert_eq!(
+            format!("{unparsed:?}"),
+            r#"ParsedMetadata("failed to parse")"#
+        );
+
+        let parsed = ParsedMetadata::new(preprod_metadata());
+        assert!(parsed.get_or_decode(&parsed.bytes()).is_ok());
+        assert_eq!(format!("{parsed:?}"), r#"ParsedMetadata("parsed")"#);
+    }
+
+    #[test]
     fn returns_what_was_inserted() {
         let mut cache = MetadataCache::new(2);
         cache.insert(1, bytes("v1"));
