@@ -364,6 +364,7 @@ fn fast_config(url: &str, network: Network, start: Start) -> FollowerConfig {
             answer: Duration::from_secs(5),
             head: Duration::from_secs(5),
         },
+        ..FollowerConfig::new(url, network)
     }
 }
 

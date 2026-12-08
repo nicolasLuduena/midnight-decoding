@@ -1,7 +1,7 @@
 //! High-level Midnight chain follower with network verification, fork resets,
 //! optional finalized-only mode, metadata caching, and reconnect with backoff.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,13 +10,17 @@ use midnight_decoding::block::{
 };
 use tracing::{debug, info, warn};
 
+use crate::metadata_cache::MetadataCache;
 use crate::{
     Client, Error, Found, Network, Place, RejoinError, StartOnNode, Timeouts, TooDeep, Trail,
-    WrongNetwork, find_start, rejoin,
+    WebSocketLimits, WrongNetwork, find_start, rejoin,
 };
 
 /// Default number of recent blocks remembered for fork detection.
 pub const DEFAULT_REMEMBERED_BLOCKS: usize = 100;
+
+/// Default number of runtime versions whose metadata a [`Follower`] caches.
+pub const DEFAULT_MAX_CACHED_METADATA: usize = 16;
 
 /// Maximum height gap walked backwards via parent hashes before switching to
 /// forward height-by-height catch-up.
@@ -103,12 +107,19 @@ pub struct FollowerConfig {
     pub retry: RetryPolicy,
     /// Per-connection RPC timeouts.
     pub timeouts: Timeouts,
+    /// Maximum number of runtime versions whose metadata is cached. When full,
+    /// the least recently used version is evicted and fetched again if seen
+    /// later. `0` disables caching.
+    pub max_cached_metadata: usize,
+    /// WebSocket message and frame size limits for each connection.
+    pub websocket_limits: WebSocketLimits,
 }
 
 impl FollowerConfig {
     /// Creates a configuration with sensible defaults: [`Start::Tip`],
-    /// [`FollowMode::Best`], [`DEFAULT_REMEMBERED_BLOCKS`], and default
-    /// retry/timeout policies.
+    /// [`FollowMode::Best`], [`DEFAULT_REMEMBERED_BLOCKS`],
+    /// [`DEFAULT_MAX_CACHED_METADATA`], default [`WebSocketLimits`], and
+    /// default retry/timeout policies.
     pub fn new(url: impl Into<String>, network: Network) -> Self {
         Self {
             url: url.into(),
@@ -118,6 +129,8 @@ impl FollowerConfig {
             remembered_blocks: DEFAULT_REMEMBERED_BLOCKS,
             retry: RetryPolicy::default(),
             timeouts: Timeouts::default(),
+            max_cached_metadata: DEFAULT_MAX_CACHED_METADATA,
+            websocket_limits: WebSocketLimits::default(),
         }
     }
 }
@@ -226,8 +239,9 @@ pub struct Follower {
     trail: Trail,
     /// Whether any block or reset has been committed to the caller yet.
     yielded_any: bool,
-    /// Cached SCALE runtime metadata bytes by `runtime_version`.
-    metadata_cache: HashMap<u32, Arc<Vec<u8>>>,
+    /// Cached SCALE runtime metadata bytes by `runtime_version`, bounded by
+    /// [`FollowerConfig::max_cached_metadata`].
+    metadata_cache: MetadataCache,
     /// Events already assembled for the current step, waiting to be yielded
     /// one by one from [`Follower::next`].
     pending: VecDeque<FollowEvent>,
@@ -248,13 +262,14 @@ impl Follower {
             Start::Tip | Start::Origin | Start::Height(_) => vec![],
         };
         let trail = Trail::from_blocks(initial_blocks, config.remembered_blocks);
+        let metadata_cache = MetadataCache::new(config.max_cached_metadata);
 
         Self {
             config,
             client: None,
             trail,
             yielded_any: false,
-            metadata_cache: HashMap::new(),
+            metadata_cache,
             pending: VecDeque::new(),
             unreached: None,
             fallback: None,
@@ -326,8 +341,12 @@ impl Follower {
     }
 
     async fn connect_and_prepare(&mut self) -> Result<(), StepError> {
-        let mut client =
-            Client::connect_with_timeouts(&self.config.url, self.config.timeouts).await?;
+        let mut client = Client::connect_with_config(
+            &self.config.url,
+            self.config.timeouts,
+            self.config.websocket_limits,
+        )
+        .await?;
 
         // Check network genesis hash on every connection.
         let genesis = client.block_hash(0).await?.ok_or_else(|| {
@@ -661,8 +680,8 @@ impl Follower {
             let runtime_version = client.block_runtime_version(&block.header).await?;
             let events = client.events(&block_ref.hash).await?;
 
-            let metadata = if let Some(cached) = self.metadata_cache.get(&runtime_version) {
-                Arc::clone(cached)
+            let metadata = if let Some(cached) = self.metadata_cache.get(runtime_version) {
+                cached
             } else {
                 let bytes = Arc::new(
                     client
