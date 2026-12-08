@@ -10,8 +10,10 @@
 //!
 //! This pass walks the same bytes against the same types, reading them as
 //! `scale-decode` does, and only skips: it allocates nothing and goes at most
-//! [`MAX_DEPTH`] levels deep. It refuses a list or array that says it holds
-//! more items than there are bytes left, a value nested deeper than
+//! [`MAX_DEPTH`] levels deep. It refuses a list or array of items that take
+//! bytes when it says it holds more items than there are bytes left, a list or
+//! array of items that take no bytes when it says it holds more items than
+//! [`MAX_EMPTY_VALUES`] still allows, a value nested deeper than
 //! [`MAX_DEPTH`], and more values than the bytes allow. Once it passes,
 //! `scale-value` reads the same structure within the same bounds.
 //!
@@ -96,6 +98,18 @@ fn cut_short() -> DecodeError {
     error("the bytes end in the middle of a value")
 }
 
+fn too_deep() -> DecodeError {
+    error(format!(
+        "a value is nested more than {MAX_DEPTH} levels deep"
+    ))
+}
+
+fn too_many_empty() -> DecodeError {
+    error(format!(
+        "the bytes would make more than {MAX_EMPTY_VALUES} values that take no bytes"
+    ))
+}
+
 fn not_compact(ty: u32) -> DecodeError {
     error(format!("type {ty} cannot be read in compact form"))
 }
@@ -119,9 +133,26 @@ impl Walk<'_> {
         T::decode(&mut self.input).map_err(|_| cut_short())
     }
 
-    /// Checks that `count` items, each taking at least one byte, fit in the
-    /// bytes left.
-    fn fits(&self, count: u64, what: &str) -> Result<(), DecodeError> {
+    /// Checks, before any is walked, that `count` items of type `item`, read
+    /// `depth` levels deep, can fit: in the bytes left when each takes at
+    /// least one byte, or in the values that take no bytes left when each
+    /// takes none. Either way the check is O(1) in `count`.
+    fn fits(&self, count: u64, item: u32, depth: usize, what: &str) -> Result<(), DecodeError> {
+        if count == 0 {
+            return Ok(());
+        }
+
+        if self.takes_no_bytes(item, depth)? {
+            if count > self.empty_values_left as u64 {
+                return Err(error(format!(
+                    "{what} says it holds {count} items that take no bytes, so the bytes \
+                     would make more than {MAX_EMPTY_VALUES} values that take no bytes"
+                )));
+            }
+
+            return Ok(());
+        }
+
         let left = self.input.len();
 
         if count > left as u64 {
@@ -131,6 +162,81 @@ impl Walk<'_> {
         }
 
         Ok(())
+    }
+
+    /// Whether a value of type `id`, read `depth` levels deep, takes no
+    /// bytes. Such a type holds no variant, list, compact or primitive: it is
+    /// made of structs, tuples and arrays only, ending in empty ones, and so
+    /// reads the same way whatever the bytes.
+    ///
+    /// The answer follows the types alone, so a type that holds itself would
+    /// never end: it goes no deeper than [`MAX_DEPTH`], as walking the value
+    /// would. A type made of many types that take no bytes could take as long
+    /// as the values it makes, so it looks at no more such types than there
+    /// are values that take no bytes left: walking one value of it would make
+    /// at least as many.
+    fn takes_no_bytes(&self, id: u32, depth: usize) -> Result<bool, DecodeError> {
+        let mut empty_left = self.empty_values_left;
+        self.takes_no_bytes_within(id, depth, &mut empty_left)
+    }
+
+    fn takes_no_bytes_within(
+        &self,
+        id: u32,
+        depth: usize,
+        empty_left: &mut usize,
+    ) -> Result<bool, DecodeError> {
+        if depth > MAX_DEPTH {
+            return Err(too_deep());
+        }
+
+        let ty = self
+            .types
+            .resolve(id)
+            .ok_or_else(|| error(format!("the metadata has no type {id}")))?;
+
+        let inner = depth.saturating_add(1);
+
+        let empty = match &ty.type_def {
+            TypeDef::Composite(composite) => {
+                self.all_take_no_bytes(composite.fields.iter().map(|f| f.ty.id), inner, empty_left)?
+            }
+            TypeDef::Tuple(tuple) => {
+                self.all_take_no_bytes(tuple.fields.iter().map(|f| f.id), inner, empty_left)?
+            }
+            TypeDef::Array(array) => {
+                array.len == 0
+                    || self.takes_no_bytes_within(array.type_param.id, inner, empty_left)?
+            }
+            // A variant's index, a list's length, a compact number and every
+            // primitive, a string's length included, take a byte or more.
+            TypeDef::Variant(_)
+            | TypeDef::Sequence(_)
+            | TypeDef::Compact(_)
+            | TypeDef::Primitive(_)
+            | TypeDef::BitSequence(_) => false,
+        };
+
+        if empty {
+            *empty_left = empty_left.checked_sub(1).ok_or_else(too_many_empty)?;
+        }
+
+        Ok(empty)
+    }
+
+    fn all_take_no_bytes(
+        &self,
+        fields: impl Iterator<Item = u32>,
+        depth: usize,
+        empty_left: &mut usize,
+    ) -> Result<bool, DecodeError> {
+        for field in fields {
+            if !self.takes_no_bytes_within(field, depth, empty_left)? {
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
     }
 
     /// Counts a value walked, which took bytes when `took_bytes`, against its
@@ -144,11 +250,10 @@ impl Walk<'_> {
                 ))
             })?;
         } else {
-            self.empty_values_left = self.empty_values_left.checked_sub(1).ok_or_else(|| {
-                error(format!(
-                    "the bytes would make more than {MAX_EMPTY_VALUES} values that take no bytes"
-                ))
-            })?;
+            self.empty_values_left = self
+                .empty_values_left
+                .checked_sub(1)
+                .ok_or_else(too_many_empty)?;
         }
 
         Ok(())
@@ -161,9 +266,7 @@ impl Walk<'_> {
     /// first one too many.
     fn value(&mut self, id: u32, compact: bool, depth: usize) -> Result<(), DecodeError> {
         if depth > MAX_DEPTH {
-            return Err(error(format!(
-                "a value is nested more than {MAX_DEPTH} levels deep"
-            )));
+            return Err(too_deep());
         }
         if depth > self.max_depth {
             self.max_depth = depth;
@@ -227,7 +330,7 @@ impl Walk<'_> {
                 }
 
                 let count = self.decode::<Compact<u64>>()?.0;
-                self.fits(count, "a list")?;
+                self.fits(count, sequence.type_param.id, inner, "a list")?;
 
                 for _ in 0..count {
                     self.value(sequence.type_param.id, false, inner)?;
@@ -238,7 +341,7 @@ impl Walk<'_> {
                     return Err(not_compact(id));
                 }
 
-                self.fits(array.len.into(), "an array")?;
+                self.fits(array.len.into(), array.type_param.id, inner, "an array")?;
 
                 for _ in 0..array.len {
                     self.value(array.type_param.id, false, inner)?;
@@ -312,5 +415,127 @@ impl Walk<'_> {
         };
 
         self.take(size).map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::any::TypeId;
+    use std::time::{Duration, Instant};
+
+    use parity_scale_codec::Encode;
+    use scale_info::interner::UntrackedSymbol;
+    use scale_info::{
+        Path, PortableRegistry, PortableRegistryBuilder, Type, TypeDefPrimitive, TypeDefSequence,
+        TypeDefTuple,
+    };
+
+    use super::*;
+
+    fn tuple(types: &mut PortableRegistryBuilder, fields: Vec<u32>) -> u32 {
+        let fields: Vec<UntrackedSymbol<TypeId>> = fields.into_iter().map(Into::into).collect();
+        types.register_type(Type::new(
+            Path::default(),
+            vec![],
+            TypeDefTuple::new_portable(fields),
+            vec![],
+        ))
+    }
+
+    fn sequence(types: &mut PortableRegistryBuilder, item: u32) -> u32 {
+        types.register_type(Type::new(
+            Path::default(),
+            vec![],
+            TypeDefSequence::new(item.into()),
+            vec![],
+        ))
+    }
+
+    /// Types `levels` deep, each a pair of the one below, ending in `()`: a
+    /// value of the top one takes no bytes and is 2^(levels+1) - 1 values.
+    /// With `last`, the top type is that pair and then a `last`. Returns the
+    /// registry, a list of the top type, and the top type.
+    fn doubling(levels: usize, last: Option<TypeDefPrimitive>) -> (PortableRegistry, u32, u32) {
+        let mut types = PortableRegistryBuilder::new();
+        let mut below = tuple(&mut types, vec![]);
+        for _ in 0..levels {
+            below = tuple(&mut types, vec![below, below]);
+        }
+        if let Some(primitive) = last {
+            let after = types.register_type(Type::new(Path::default(), vec![], primitive, vec![]));
+            below = tuple(&mut types, vec![below, after]);
+        }
+        let list = sequence(&mut types, below);
+        (types.finish(), list, below)
+    }
+
+    fn assert_quick_error(result: Result<(), DecodeError>, started: Instant, expected: &str) {
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(1), "{error}");
+    }
+
+    #[test]
+    fn a_list_of_a_type_making_too_many_empty_values_is_refused_quickly() {
+        let (types, list, _) = doubling(200, None);
+        let started = Instant::now();
+
+        let result = check(&types, list, &Compact(1u32).encode());
+
+        assert_quick_error(result, started, "values that take no bytes");
+    }
+
+    #[test]
+    fn a_list_of_a_type_taking_bytes_after_many_empty_values_is_refused_quickly() {
+        // Each item is 2^200 `()` and then a byte: telling it takes bytes
+        // means looking past the `()`s, which no item could be read past.
+        let (types, list, _) = doubling(200, Some(TypeDefPrimitive::U8));
+        let started = Instant::now();
+
+        let result = check(&types, list, &Compact(1u32).encode());
+
+        assert_quick_error(result, started, "values that take no bytes");
+    }
+
+    #[test]
+    fn an_empty_list_of_a_type_making_too_many_empty_values_reads() {
+        let (types, list, _) = doubling(200, None);
+
+        check(&types, list, &Compact(0u32).encode()).unwrap();
+    }
+
+    #[test]
+    fn a_list_of_a_type_making_few_empty_values_reads_at_the_end_of_the_bytes() {
+        // 2^5 - 1 = 31 values each, 31 items: 961 values, within the 1024.
+        let (types, list, _) = doubling(4, None);
+
+        check(&types, list, &Compact(31u32).encode()).unwrap();
+
+        let error = check(&types, list, &Compact(34u32).encode()).unwrap_err();
+        assert!(
+            error.to_string().contains("values that take no bytes"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_type_holding_itself_in_a_tuple_is_too_deep_not_a_stack_overflow() {
+        let read = std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(|| {
+                let mut types = PortableRegistryBuilder::new();
+                let looping = types.next_type_id();
+                tuple(&mut types, vec![looping, looping]);
+                let list = sequence(&mut types, looping);
+                let types = types.finish();
+
+                check(&types, list, &Compact(1u32).encode())
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+
+        let error = read.unwrap_err().to_string();
+        assert!(error.contains("256 levels"), "{error}");
     }
 }
