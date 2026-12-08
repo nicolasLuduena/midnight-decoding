@@ -101,8 +101,18 @@ impl Trail {
         self.blocks.contains(block)
     }
 
+    /// Returns the remembered block at `height`, or `None` when the trail
+    /// holds no block at that height (above the last one, or dropped below the
+    /// lowest one kept).
+    pub fn block_at(&self, height: u64) -> Option<BlockRef> {
+        self.blocks
+            .iter()
+            .find(|block| block.height == height)
+            .copied()
+    }
+
     fn has_height(&self, height: u64) -> bool {
-        self.blocks.iter().any(|block| block.height == height)
+        self.block_at(height).is_some()
     }
 
     /// Classifies where `header` stands relative to this trail.
