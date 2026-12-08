@@ -83,8 +83,8 @@ pub fn decode_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tr
 /// upstream deserialization can pre-allocate from it. Decoding runs on a
 /// dedicated 64 MiB stack thread so panics become [`Error::LedgerFailed`] and
 /// deep nesting cannot overflow the caller's stack. The remaining fields in
-/// [`Limits`] apply only to Read; walking the returned upstream type is the
-/// caller's responsibility.
+/// [`Limits`] do not apply to system transactions; walking the returned
+/// upstream type is the caller's responsibility.
 ///
 /// # Errors
 ///
@@ -96,7 +96,8 @@ pub fn decode_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tr
 ///   `CNightGeneratesDustUpdate`) claims more than [`crate::DEFAULT_MAX_ITEMS`]
 ///   items.
 /// - [`Error::Malformed`] if the tag belongs to another ledger version or a
-///   user transaction (naming the tag given), or if deserialization fails.
+///   user transaction (naming the tag given), if a list-length prefix claims
+///   more items than bytes remain after it, or if deserialization fails.
 /// - [`Error::LedgerFailed`] if an upstream crate for this ledger version
 ///   panics.
 /// - [`Error::Unavailable`] if the reader thread could not be started.

@@ -44,6 +44,12 @@ fn check_list_limit(count: usize, max_items: usize) -> Result<(), ReadError> {
 /// `DistributeReserve`, `UnlockToTreasury`, `UnlockToReserve`) carry no dynamic
 /// lists. If the body is truncated or has a non-canonical prefix, this check
 /// returns `Ok(())` so upstream `decode` produces its normal malformed error.
+///
+/// A length within `max_items` is also rejected as malformed when it claims
+/// more elements than bytes remain after the prefix: every list element
+/// serializes to at least one byte, so such a list can never decode, and
+/// refusing it here keeps upstream's pre-allocation proportional to the input
+/// size rather than to `max_items`.
 fn check_list_lengths_before_decode(bytes: &[u8], max_items: usize) -> Result<(), ReadError> {
     let (_, mut body) =
         crate::tags::split_tag_and_body(bytes).ok_or("the bytes do not start with a tag")?;
@@ -64,7 +70,14 @@ fn check_list_lengths_before_decode(bytes: &[u8], max_items: usize) -> Result<()
     };
 
     if let Some(len) = list_len {
-        check_list_limit(len as usize, max_items)?;
+        let len = len as usize;
+        check_list_limit(len, max_items)?;
+        if len > body.len() {
+            return Err(ReadError::Malformed(format!(
+                "it claims {len} list items but only {} bytes follow the length",
+                body.len()
+            )));
+        }
     }
 
     Ok(())
@@ -117,6 +130,58 @@ fn variant_name(value: &impl fmt::Debug) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SYS_TAG: &[u8] = b"midnight:system-transaction[v9]:";
+
+    /// Builds a tagged body of `discriminant`, an optional `ClaimKind` byte,
+    /// a serialized `len` prefix, and `trailing` bytes after it.
+    fn list_payload(
+        discriminant: u8,
+        claim_kind: Option<u8>,
+        len: u32,
+        trailing: usize,
+    ) -> Vec<u8> {
+        let mut bytes = SYS_TAG.to_vec();
+        bytes.push(discriminant);
+        bytes.extend(claim_kind);
+        len.serialize(&mut bytes).unwrap();
+        bytes.resize(bytes.len() + trailing, 0);
+        bytes
+    }
+
+    #[test]
+    fn list_length_claiming_more_items_than_remaining_bytes_is_malformed() {
+        for (discriminant, claim_kind) in [(1, Some(0)), (3, None), (4, None), (6, None)] {
+            let truncated = list_payload(discriminant, claim_kind, 10_000, 9_999);
+            let err = check_list_lengths_before_decode(&truncated, 10_000).unwrap_err();
+            assert!(
+                matches!(&err, ReadError::Malformed(reason)
+                    if reason == "it claims 10000 list items but only 9999 bytes follow the length"),
+                "discriminant {discriminant}: {err:?}"
+            );
+
+            let enough = list_payload(discriminant, claim_kind, 10_000, 10_000);
+            assert!(
+                check_list_lengths_before_decode(&enough, 10_000).is_ok(),
+                "discriminant {discriminant}"
+            );
+        }
+    }
+
+    #[test]
+    fn list_length_over_max_items_is_limit_exceeded_even_when_truncated() {
+        let truncated = list_payload(6, None, 10_001, 0);
+        assert!(matches!(
+            check_list_lengths_before_decode(&truncated, 10_000),
+            Err(ReadError::LimitExceeded(_))
+        ));
+    }
+
+    #[test]
+    fn variants_without_lists_ignore_remaining_bytes() {
+        let bytes = list_payload(2, None, u32::MAX, 0);
+        assert!(check_list_lengths_before_decode(&bytes, 0).is_ok());
+    }
 
     #[test]
     fn variant_name_extracts_identifier_from_debug_variants() {
