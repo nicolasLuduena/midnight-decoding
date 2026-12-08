@@ -149,7 +149,7 @@ pub fn decode_system_transaction_with_limits(
         bytes,
         limits.max_transaction_size,
         PayloadKind::SystemTransaction(LEDGER_VERSION),
-        |_| Ok(()),
+        |bytes| crate::read_system::check_list_lengths_before_decode(bytes, limits.max_items),
         move |bytes| decode_sys(bytes, limits.max_items),
     )
 }

@@ -420,6 +420,9 @@ pub fn read_system_transaction_with_limits(
         LedgerVersion::V8 => {
             #[cfg(feature = "ledger-8")]
             {
+                contained::check_inline(|| {
+                    read_system::check_list_lengths_before_decode(bytes, limits.max_items)
+                })?;
                 let bytes = bytes.to_vec();
                 contained::run_contained(contained::READER_STACK, move || {
                     read_system::v8::read(&bytes, limits)
@@ -433,6 +436,9 @@ pub fn read_system_transaction_with_limits(
         LedgerVersion::V9 => {
             #[cfg(feature = "ledger-9")]
             {
+                contained::check_inline(|| {
+                    read_system::check_list_lengths_before_decode(bytes, limits.max_items)
+                })?;
                 let bytes = bytes.to_vec();
                 contained::run_contained(contained::READER_STACK, move || {
                     read_system::v9::read(&bytes, limits)

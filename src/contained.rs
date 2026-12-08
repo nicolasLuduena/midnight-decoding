@@ -13,7 +13,8 @@
 //! thread. Callers beyond the bound wait in a queue. A worker that catches a
 //! panic retires instead of taking another job, so thread-local state an
 //! upstream crate left behind mid-panic never reaches a later decode. A
-//! replacement starts when queued work needs one.
+//! replacement starts when queued work needs one. A worker idle for
+//! [`IDLE_TTL`] exits too, returning the stack pages a deep decode touched.
 //!
 //! System transactions go through the same pool. One upstream
 //! `tagged_deserialize` call reads the whole system transaction, so the
@@ -23,10 +24,12 @@
 
 use std::any::Any;
 use std::collections::VecDeque;
+use std::io;
 use std::num::NonZeroUsize;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
+use std::time::Duration;
 
 use crate::Error;
 
@@ -43,6 +46,12 @@ const MAX_WORKERS: usize = 8;
 
 /// Name of every decoder thread.
 const WORKER_NAME: &str = "midnight-decoding";
+
+/// How long a worker waits for a job before exiting.
+///
+/// A deep decode leaves stack pages resident for as long as its thread lives,
+/// so idle workers exit rather than hold up to [`READER_STACK`] each.
+const IDLE_TTL: Duration = Duration::from_secs(30);
 
 /// Internal error returned by a reader running inside [`run_contained`].
 #[derive(Debug)]
@@ -85,35 +94,7 @@ pub(crate) fn run_contained<T: Send + 'static>(
     stack: usize,
     read: impl FnOnce() -> Result<T, ReadError> + Send + 'static,
 ) -> Result<T, Error> {
-    let (sender, receiver) = mpsc::sync_channel(1);
-    let job: Job = Box::new(move |pool: &Arc<Pool>| {
-        let result = panic::catch_unwind(AssertUnwindSafe(read)).map_err(ledger_failed);
-        let panicked = result.is_err();
-        if panicked {
-            // Leave the pool before answering, so the caller's next decode
-            // never counts on this thread.
-            pool.retire_worker();
-        }
-        // The caller blocks on the receiver until this send, so it cannot fail.
-        let _ = sender.send(result);
-        if panicked {
-            Done::Retire
-        } else {
-            Done::Continue
-        }
-    });
-
-    pool_for(stack).submit(job)?;
-
-    match receiver.recv() {
-        Ok(Ok(result)) => result.map_err(ReadError::into_error),
-        Ok(Err(error)) => Err(error),
-        // The job was dropped without answering: the pool lost its last
-        // worker and no replacement could start.
-        Err(mpsc::RecvError) => Err(Error::Unavailable(
-            "the decoder thread stopped before reading it".into(),
-        )),
-    }
+    pool_for(stack).run(read)
 }
 
 /// What a worker does after finishing a job.
@@ -134,6 +115,10 @@ struct Pool {
     stack: usize,
     /// Most workers alive at once.
     max_workers: usize,
+    /// How long an idle worker waits for a job before exiting.
+    idle_ttl: Duration,
+    /// Starts one worker thread; tests substitute one that fails.
+    start: fn(&Arc<Pool>) -> io::Result<()>,
     /// Queue and worker counts.
     state: Mutex<State>,
     /// Wakes idle workers when a job is queued.
@@ -159,21 +144,66 @@ fn pool_for(stack: usize) -> Arc<Pool> {
     if let Some(pool) = pools.iter().find(|pool| pool.stack == stack) {
         return Arc::clone(pool);
     }
-    let pool = Arc::new(Pool::new(stack));
+    let max_workers = thread::available_parallelism()
+        .map_or(1, NonZeroUsize::get)
+        .clamp(1, MAX_WORKERS);
+    let pool = Arc::new(Pool::new(stack, max_workers, IDLE_TTL, Pool::spawn_thread));
     pools.push(Arc::clone(&pool));
     pool
 }
 
 impl Pool {
-    fn new(stack: usize) -> Self {
-        let max_workers = thread::available_parallelism()
-            .map_or(1, NonZeroUsize::get)
-            .clamp(1, MAX_WORKERS);
+    fn new(
+        stack: usize,
+        max_workers: usize,
+        idle_ttl: Duration,
+        start: fn(&Arc<Pool>) -> io::Result<()>,
+    ) -> Self {
         Self {
             stack,
             max_workers,
+            idle_ttl,
+            start,
             state: Mutex::new(State::default()),
             work_ready: Condvar::new(),
+        }
+    }
+
+    /// Runs `read` on one of this pool's workers and waits for its result.
+    /// See [`run_contained`].
+    fn run<T: Send + 'static>(
+        self: &Arc<Self>,
+        read: impl FnOnce() -> Result<T, ReadError> + Send + 'static,
+    ) -> Result<T, Error> {
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let job: Job = Box::new(move |pool: &Arc<Pool>| {
+            let result = panic::catch_unwind(AssertUnwindSafe(read)).map_err(ledger_failed);
+            let panicked = result.is_err();
+            if panicked {
+                // Leave the pool before answering, so the caller's next decode
+                // never counts on this thread.
+                pool.retire_worker();
+            }
+            // The caller blocks on the receiver until this send, so it cannot
+            // fail.
+            let _ = sender.send(result);
+            if panicked {
+                Done::Retire
+            } else {
+                Done::Continue
+            }
+        });
+
+        self.submit(job)?;
+
+        match receiver.recv() {
+            Ok(Ok(result)) => result.map_err(ReadError::into_error),
+            Ok(Err(error)) => Err(error),
+            // The job was dropped without answering: the pool lost its last
+            // worker and no replacement could start.
+            Err(mpsc::RecvError) => Err(Error::Unavailable(
+                "the decoder thread stopped before reading it".into(),
+            )),
         }
     }
 
@@ -201,7 +231,7 @@ impl Pool {
             // A busy worker takes it when done.
             return Ok(());
         }
-        match self.start_worker() {
+        match (self.start)(self) {
             Ok(()) => {
                 state.workers += 1;
                 Ok(())
@@ -224,10 +254,10 @@ impl Pool {
     fn retire_worker(self: &Arc<Self>) {
         let mut state = self.lock();
         state.workers = state.workers.saturating_sub(1);
-        if state.queue.len() <= state.idle || state.workers >= self.max_workers {
+        if state.queue.len() <= state.idle {
             return;
         }
-        if self.start_worker().is_ok() {
+        if (self.start)(self).is_ok() {
             state.workers += 1;
         } else if state.workers == 0 {
             // No thread will ever run these jobs. Dropping them wakes their
@@ -238,40 +268,48 @@ impl Pool {
         }
     }
 
-    /// Spawns one detached worker thread. The caller counts it in
+    /// Spawns one detached worker thread for `pool`. The caller counts it in
     /// [`State::workers`] on success.
-    fn start_worker(self: &Arc<Self>) -> std::io::Result<()> {
-        let pool = Arc::clone(self);
+    fn spawn_thread(pool: &Arc<Pool>) -> io::Result<()> {
+        let worker = Arc::clone(pool);
         thread::Builder::new()
             .name(WORKER_NAME.into())
-            .stack_size(self.stack)
-            .spawn(move || pool.work())
+            .stack_size(pool.stack)
+            .spawn(move || worker.work())
             .map(drop)
     }
 
-    /// Worker loop: runs queued jobs until one panics.
+    /// Worker loop: runs queued jobs until one panics or none arrives within
+    /// [`Pool::idle_ttl`].
     fn work(self: Arc<Self>) {
-        loop {
-            let job = self.next_job();
+        while let Some(job) = self.next_job() {
             if let Done::Retire = job(&self) {
                 return;
             }
         }
     }
 
-    /// Blocks until a job is queued and takes it.
-    fn next_job(&self) -> Job {
+    /// Blocks until a job is queued and takes it, or returns `None` after
+    /// leaving the pool when none arrives within [`Pool::idle_ttl`].
+    fn next_job(&self) -> Option<Job> {
         let mut state = self.lock();
         loop {
             if let Some(job) = state.queue.pop_front() {
-                return job;
+                return Some(job);
             }
             state.idle += 1;
-            state = self
+            let (next, wait) = self
                 .work_ready
-                .wait(state)
+                .wait_timeout(state, self.idle_ttl)
                 .unwrap_or_else(PoisonError::into_inner);
+            state = next;
             state.idle = state.idle.saturating_sub(1);
+            // A job queued for this worker is still in the queue under the
+            // lock, so exiting on an empty queue never strands one.
+            if wait.timed_out() && state.queue.is_empty() {
+                state.workers = state.workers.saturating_sub(1);
+                return None;
+            }
         }
     }
 }
@@ -279,10 +317,10 @@ impl Pool {
 /// Runs a raw-byte limit `check` inline on the caller's thread, catching any
 /// panic as [`catch_panic`] does.
 ///
-/// Callers run the allocation-free pre-decode checks here before copying the
-/// input for a decoder thread, so hostile inputs those checks refuse are
-/// neither copied nor queued behind other decodes. The checks iterate rather
-/// than recurse, so the caller's stack is enough.
+/// Callers run the bounded, non-recursive pre-decode checks here before
+/// copying the input for a decoder thread, so hostile inputs those checks
+/// refuse are neither copied nor queued behind other decodes. The checks
+/// iterate rather than recurse, so the caller's stack is enough.
 #[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
 pub(crate) fn check_inline(check: impl FnOnce() -> Result<(), ReadError>) -> Result<(), Error> {
     catch_panic(check)?.map_err(ReadError::into_error)
@@ -327,6 +365,8 @@ fn panic_message(panic: &(dyn Any + Send)) -> String {
 
 #[cfg(test)]
 mod payload_drop_tests;
+#[cfg(test)]
+mod pool_lifecycle_tests;
 #[cfg(test)]
 mod pool_tests;
 
