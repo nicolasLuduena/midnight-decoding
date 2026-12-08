@@ -33,6 +33,9 @@ const MAX_MESSAGE_SIZE: usize = 64 << 20;
 /// Default largest incoming WebSocket frame payload: 16 MiB.
 const MAX_FRAME_SIZE: usize = 16 << 20;
 
+/// Largest payload of a WebSocket control frame (RFC 6455, section 5.5).
+const MAX_CONTROL_PAYLOAD: usize = 125;
+
 /// Notification method sent by `chain_subscribeNewHeads`.
 const NEW_HEAD: &str = "chain_newHead";
 
@@ -79,6 +82,11 @@ impl Default for Timeouts {
 /// A message or frame over its limit fails the read with
 /// [`Error::Connection`], so a misbehaving node cannot make the client buffer
 /// unbounded data. `None` removes a limit.
+///
+/// A frame can never be larger than the message it belongs to, so the frame
+/// limit applied is at most the message limit (but never below the 125 bytes a
+/// control frame may carry). A frame announcing more is refused on its header,
+/// before any of its payload is buffered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WebSocketLimits {
     /// Largest incoming message in bytes, after reassembling its frames.
@@ -99,9 +107,17 @@ impl Default for WebSocketLimits {
 
 impl WebSocketLimits {
     fn config(self) -> WebSocketConfig {
+        let max_frame_size = match (self.max_message_size, self.max_frame_size) {
+            (Some(message), frame) => {
+                let message = message.max(MAX_CONTROL_PAYLOAD);
+                Some(frame.map_or(message, |frame| frame.min(message)))
+            }
+            (None, frame) => frame,
+        };
+
         WebSocketConfig {
             max_message_size: self.max_message_size,
-            max_frame_size: self.max_frame_size,
+            max_frame_size,
             ..WebSocketConfig::default()
         }
     }
@@ -117,6 +133,12 @@ pub struct Client {
     head_method: &'static str,
     /// The newest head announced by the node and not yet taken.
     head: Option<Header>,
+    /// A connection failure met while a head was waiting to be taken, held
+    /// back so that head is handed over first, and reported by the next read.
+    failure: Option<Error>,
+    /// Whether a pong to the node's ping may still sit unflushed in the write
+    /// buffer, because the read that answered the ping was cancelled.
+    pong_unflushed: bool,
 }
 
 fn lost(reason: impl std::fmt::Display) -> Error {
@@ -158,6 +180,8 @@ impl Client {
             timeouts,
             head_method: NEW_HEAD,
             head: None,
+            failure: None,
+            pong_unflushed: false,
         })
     }
 
@@ -204,7 +228,10 @@ impl Client {
             match self.receive().now_or_never() {
                 None => break,
                 Some(Ok(message)) => self.note(&message)?,
-                Some(Err(Error::Connection(_))) if self.head.is_some() => break,
+                Some(Err(error @ Error::Connection(_))) if self.head.is_some() => {
+                    self.failure = Some(error);
+                    break;
+                }
                 Some(Err(error)) => return Err(error),
             }
         }
@@ -460,6 +487,15 @@ impl Client {
     }
 
     async fn receive(&mut self) -> Result<Value, Error> {
+        if let Some(error) = self.failure.take() {
+            return Err(error);
+        }
+
+        if self.pong_unflushed {
+            self.socket.flush().await.map_err(lost)?;
+            self.pong_unflushed = false;
+        }
+
         loop {
             let frame = match self.socket.next().await {
                 Some(Ok(frame)) => frame,
@@ -475,10 +511,12 @@ impl Client {
                 // Answer at once: an idle head subscription sends nothing else,
                 // so a queued pong would otherwise wait for the next request.
                 Message::Ping(payload) => {
+                    self.pong_unflushed = true;
                     self.socket
                         .send(Message::Pong(payload))
                         .await
                         .map_err(lost)?;
+                    self.pong_unflushed = false;
                 }
                 Message::Close(_) => return Err(lost("the node closed the connection")),
                 Message::Binary(_) | Message::Pong(_) | Message::Frame(_) => {}
