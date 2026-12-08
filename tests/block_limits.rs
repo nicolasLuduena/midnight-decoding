@@ -213,21 +213,23 @@ fn block_limits_defaults_match_constants_and_allow_all_preprod_fixtures() {
     assert_eq!(defaults.max_metadata_size, DEFAULT_MAX_METADATA_SIZE);
     assert_eq!(defaults.max_events_size, DEFAULT_MAX_EVENTS_SIZE);
 
-    assert!(DEFAULT_MAX_BLOCK_SIZE > 0);
-    assert!(DEFAULT_MAX_METADATA_SIZE > 0);
-    assert!(DEFAULT_MAX_EVENTS_SIZE > 0);
-    assert!(
-        DEFAULT_MAX_BLOCK_SIZE <= MAX_REASONABLE_DEFAULT_LIMIT,
-        "DEFAULT_MAX_BLOCK_SIZE is unexpectedly huge: {DEFAULT_MAX_BLOCK_SIZE}"
-    );
-    assert!(
-        DEFAULT_MAX_METADATA_SIZE <= MAX_REASONABLE_DEFAULT_LIMIT,
-        "DEFAULT_MAX_METADATA_SIZE is unexpectedly huge: {DEFAULT_MAX_METADATA_SIZE}"
-    );
-    assert!(
-        DEFAULT_MAX_EVENTS_SIZE <= MAX_REASONABLE_DEFAULT_LIMIT,
-        "DEFAULT_MAX_EVENTS_SIZE is unexpectedly huge: {DEFAULT_MAX_EVENTS_SIZE}"
-    );
+    const {
+        assert!(DEFAULT_MAX_BLOCK_SIZE > 0);
+        assert!(DEFAULT_MAX_METADATA_SIZE > 0);
+        assert!(DEFAULT_MAX_EVENTS_SIZE > 0);
+        assert!(
+            DEFAULT_MAX_BLOCK_SIZE <= MAX_REASONABLE_DEFAULT_LIMIT,
+            "DEFAULT_MAX_BLOCK_SIZE is unexpectedly huge",
+        );
+        assert!(
+            DEFAULT_MAX_METADATA_SIZE <= MAX_REASONABLE_DEFAULT_LIMIT,
+            "DEFAULT_MAX_METADATA_SIZE is unexpectedly huge",
+        );
+        assert!(
+            DEFAULT_MAX_EVENTS_SIZE <= MAX_REASONABLE_DEFAULT_LIMIT,
+            "DEFAULT_MAX_EVENTS_SIZE is unexpectedly huge",
+        );
+    }
 
     let meta_bytes = preprod_metadata_bytes();
     assert!(meta_bytes.len() <= DEFAULT_MAX_METADATA_SIZE);
