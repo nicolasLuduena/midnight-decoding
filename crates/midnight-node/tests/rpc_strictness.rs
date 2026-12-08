@@ -299,6 +299,10 @@ async fn repeated_0x_prefix_is_rejected_for_metadata_events_hashes_and_blocks() 
     let valid_header_hash = valid_header.hash();
     let valid_header_hash_hex = format!("0x{}", hex::encode(valid_header_hash));
 
+    let valid_digest_header = header_with_raw_digest(2, vec![vec![0x08]]);
+    let valid_digest_header_hash = valid_digest_header.hash();
+    let valid_digest_header_hash_hex = format!("0x{}", hex::encode(valid_digest_header_hash));
+
     let bad_meta_hex = format!("0x{}", hex::encode(hash_bad_meta));
     let good_meta_hex = format!("0x{}", hex::encode(hash_good_meta));
     let bad_events_hex = format!("0x{}", hex::encode(hash_bad_events));
@@ -339,8 +343,10 @@ async fn repeated_0x_prefix_is_rejected_for_metadata_events_hashes_and_blocks() 
                 let param = req["params"][0].as_str().unwrap();
                 if param == valid_header_hash_hex {
                     header_json("0x0x1", &["0x08"])
+                } else if param == valid_digest_header_hash_hex {
+                    header_json("0x2", &["0x0x08"])
                 } else {
-                    header_json("0x1", &["0x0x08"])
+                    Value::Null
                 }
             }
             "chain_getBlock" => block_json(header_json("0x1", &["0x08"]), &["0x0x0c040102"]),
@@ -428,7 +434,7 @@ async fn repeated_0x_prefix_is_rejected_for_metadata_events_hashes_and_blocks() 
         "header with 0x0x number",
     );
     assert_shape(
-        tokio::time::timeout(WAIT, client.header(&[0x33; 32]))
+        tokio::time::timeout(WAIT, client.header(&valid_digest_header_hash))
             .await
             .unwrap(),
         "header with 0x0x digest log",
