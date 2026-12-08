@@ -522,7 +522,8 @@ impl Client {
                 continue;
             }
 
-            if let Some(error) = message.get("error") {
+            // `"error": null` is no error: the reply must then carry a result.
+            if let Some(error) = message.get("error").filter(|error| !error.is_null()) {
                 return Err(Error::Rejected {
                     method: method.to_owned(),
                     message: error

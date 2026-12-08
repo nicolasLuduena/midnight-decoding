@@ -707,16 +707,15 @@ pub(super) mod tests {
     use super::*;
     use crate::block::{Block, parse_hash};
 
+    /// The SCALE bytes of the Midnight preprod runtime metadata.
+    pub(in crate::block) fn preprod_metadata_bytes() -> Vec<u8> {
+        let text = include_str!("../../tests/fixtures/preprod_metadata.hex").trim();
+        hex::decode(text.strip_prefix("0x").unwrap_or(text)).unwrap()
+    }
+
     /// The metadata of the Midnight preprod runtime, spec version 2001100.
     pub(in crate::block) fn preprod_metadata() -> Metadata {
-        let hex_str = include_str!("../../tests/fixtures/preprod_metadata.hex");
-        let bytes = hex::decode({
-            let t = hex_str.trim();
-            t.strip_prefix("0x").unwrap_or(t)
-        })
-        .unwrap();
-
-        Metadata::decode(&bytes).unwrap()
+        Metadata::decode(&preprod_metadata_bytes()).unwrap()
     }
 
     /// The fixture entry of the preprod block at `height`.
@@ -1439,17 +1438,8 @@ mod panic_containment_tests {
 
 #[cfg(test)]
 mod hardening_tests {
-    use super::tests::preprod_metadata;
+    use super::tests::{preprod_metadata, preprod_metadata_bytes};
     use super::*;
-
-    fn preprod_metadata_bytes() -> Vec<u8> {
-        let hex_str = include_str!("../../tests/fixtures/preprod_metadata.hex");
-        hex::decode({
-            let t = hex_str.trim();
-            t.strip_prefix("0x").unwrap_or(t)
-        })
-        .unwrap()
-    }
 
     #[test]
     fn metadata_without_the_meta_magic_is_malformed() {

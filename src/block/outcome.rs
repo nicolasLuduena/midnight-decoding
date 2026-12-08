@@ -953,12 +953,7 @@ mod tests {
         use parity_scale_codec::Decode;
         use scale_info::TypeDef;
 
-        let hex_str = include_str!("../../tests/fixtures/preprod_metadata.hex");
-        let bytes = hex::decode({
-            let t = hex_str.trim();
-            t.strip_prefix("0x").unwrap_or(t)
-        })
-        .unwrap();
+        let bytes = crate::block::metadata::tests::preprod_metadata_bytes();
         let metadata = RuntimeMetadataPrefixed::decode(&mut &bytes[..]).unwrap().1;
 
         let (types, pallets): (_, Vec<(String, u32)>) = match metadata {
