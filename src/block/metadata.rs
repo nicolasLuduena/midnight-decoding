@@ -6,7 +6,7 @@
 //! of the runtime that built the block: it lists every type, and so says how
 //! to read the call an extrinsic makes, and the events the runtime recorded.
 
-use frame_metadata::{RuntimeMetadata, RuntimeMetadataPrefixed};
+use frame_metadata::{META_RESERVED, RuntimeMetadata, RuntimeMetadataPrefixed};
 use parity_scale_codec::{Compact, Decode};
 use scale_info::{PortableRegistry, TypeDef, TypeDefPrimitive, form::PortableForm};
 use scale_value::{Composite, Primitive, Value, ValueDef};
@@ -122,9 +122,8 @@ macro_rules! spec_version {
 }
 
 fn extract_spec_version(types: &PortableRegistry, ty: u32, bytes: &[u8]) -> Option<u32> {
-    bounds::check(types, ty, bytes).ok()?;
     let mut input = bytes;
-    let value = scale_value::scale::decode_as_type(&mut input, ty, types).ok()?;
+    let value = decode_value(types, ty, &mut input).ok()?;
     let ValueDef::Composite(Composite::Named(fields)) = value.value else {
         return None;
     };
@@ -135,6 +134,107 @@ fn extract_spec_version(types: &PortableRegistry, ty: u32, bytes: &[u8]) -> Opti
             ValueDef::Primitive(Primitive::U128(v)) => u32::try_from(v).ok(),
             _ => None,
         })
+}
+
+/// Values nested at most this deep are decoded on the caller's thread.
+///
+/// Normal Midnight blocks, events and metadata constants never come close.
+const INLINE_MAX_DEPTH: usize = 64;
+
+/// Stack of the thread that decodes values nested deeper than
+/// [`INLINE_MAX_DEPTH`], up to [`bounds::MAX_DEPTH`]: 8 MiB, enough for
+/// unoptimized debug builds of `scale-decode`.
+const DEEP_DECODE_STACK: usize = 8 * 1024 * 1024;
+
+/// The signature of `scale_value::scale::decode_as_type`, which
+/// [`decode_value_with`] takes so tests can stand in a decoder that panics.
+type ScaleDecoder =
+    fn(&mut &[u8], u32, &PortableRegistry) -> Result<Value<u32>, scale_value::scale::DecodeError>;
+
+/// Reads a value of type `ty` from the start of `input` and moves `input` past
+/// it, safely: see [`decode_value_with`].
+fn decode_value(
+    types: &PortableRegistry,
+    ty: u32,
+    input: &mut &[u8],
+) -> Result<Value<u32>, DecodeError> {
+    decode_value_with(types, ty, input, |input, ty, types| {
+        scale_value::scale::decode_as_type(input, ty, types)
+    })
+}
+
+/// Reads a value of type `ty` with `decode` from the start of `input`, and
+/// moves `input` past it.
+///
+/// The bytes are checked against [`bounds`] first, so that `scale-value`
+/// neither allocates for a length the bytes cannot hold nor nests deep enough
+/// to overflow the stack. A value nested deeper than [`INLINE_MAX_DEPTH`] is
+/// decoded on a scoped thread with a [`DEEP_DECODE_STACK`]-byte stack, so a
+/// small caller stack cannot overflow inside `scale-decode`. A panic in
+/// `decode`, inline or on that thread, is returned as
+/// [`DecodeError::Malformed`].
+fn decode_value_with(
+    types: &PortableRegistry,
+    ty: u32,
+    input: &mut &[u8],
+    decode: ScaleDecoder,
+) -> Result<Value<u32>, DecodeError> {
+    let depth = bounds::check_with_depth(types, ty, input)?;
+
+    if depth <= INLINE_MAX_DEPTH {
+        return contain_panic("the SCALE value decoder", || {
+            decode(input, ty, types).map_err(|error| DecodeError::Malformed(error.to_string()))
+        });
+    }
+
+    let mut cursor = *input;
+    let (decoded, rest) = std::thread::scope(|scope| {
+        let handle = std::thread::Builder::new()
+            .name("midnight-scale-decode".into())
+            .stack_size(DEEP_DECODE_STACK)
+            .spawn_scoped(scope, || {
+                let decoded = decode(&mut cursor, ty, types)
+                    .map_err(|error| DecodeError::Malformed(error.to_string()));
+                (decoded, cursor)
+            })
+            .map_err(|error| {
+                DecodeError::Malformed(format!("could not start decode thread: {error}"))
+            })?;
+
+        handle.join().map_err(|panic| {
+            DecodeError::Malformed(format!(
+                "the SCALE value decoder panicked on a deeply nested value{}",
+                panic_reason(panic.as_ref())
+            ))
+        })
+    })?;
+
+    *input = rest;
+    decoded
+}
+
+/// Runs `decode` on this thread, returning an unwinding panic in it as
+/// [`DecodeError::Malformed`] naming `what` panicked.
+fn contain_panic<T>(
+    what: &str,
+    decode: impl FnOnce() -> Result<T, DecodeError>,
+) -> Result<T, DecodeError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode)).unwrap_or_else(|panic| {
+        Err(DecodeError::Malformed(format!(
+            "{what} panicked{}",
+            panic_reason(panic.as_ref())
+        )))
+    })
+}
+
+/// `": <message>"` for a panic payload that is a string, or nothing.
+fn panic_reason(panic: &(dyn std::any::Any + Send)) -> String {
+    panic
+        .downcast_ref::<&str>()
+        .map(|text| (*text).to_owned())
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .map(|message| format!(": {message}"))
+        .unwrap_or_default()
 }
 
 pub(super) fn unreadable(what: &str, error: impl std::fmt::Display) -> DecodeError {
@@ -178,11 +278,54 @@ pub(super) fn pallet_variant(value: &Value<u32>) -> Option<(&str, &str, &Composi
 impl Metadata {
     /// Decodes the SCALE runtime metadata bytes returned by `state_getMetadata`.
     ///
-    /// Metadata versions 14 and 15 are supported.
+    /// Metadata versions 14 and 15 are supported. The bytes must hold the
+    /// metadata and nothing after it. Fails with [`DecodeError::TooLarge`]
+    /// when `bytes` is longer than [`super::DEFAULT_MAX_METADATA_SIZE`]; use
+    /// [`Metadata::decode_with_max_size`] to choose the limit.
     pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+        Self::decode_with_max_size(bytes, super::DEFAULT_MAX_METADATA_SIZE)
+    }
+
+    /// Like [`Metadata::decode`], failing with [`DecodeError::TooLarge`]
+    /// before decoding anything when `bytes` is longer than `max_size`.
+    pub fn decode_with_max_size(bytes: &[u8], max_size: usize) -> Result<Self, DecodeError> {
+        super::check_size(bytes, max_size)?;
+
+        // Refuse what is not metadata of a supported version before
+        // `frame-metadata` decodes, and allocates for, any of it.
+        if bytes.get(..4) != Some(&META_RESERVED.to_le_bytes()[..]) {
+            return Err(DecodeError::Malformed(
+                "the runtime metadata does not start with the `meta` magic".into(),
+            ));
+        }
+
+        match bytes.get(4) {
+            Some(14 | 15) => {}
+            Some(version) => {
+                return Err(DecodeError::Malformed(format!(
+                    "the runtime metadata is version {version}; only versions 14 and 15 are \
+                     supported"
+                )));
+            }
+            None => {
+                return Err(DecodeError::Malformed(
+                    "the runtime metadata ends before its version".into(),
+                ));
+            }
+        }
+
         let mut input = bytes;
-        let prefixed = RuntimeMetadataPrefixed::decode(&mut input)
-            .map_err(|error| unreadable("cannot read the runtime metadata", error))?;
+        let prefixed = contain_panic("the runtime metadata decoder", || {
+            RuntimeMetadataPrefixed::decode(&mut input)
+                .map_err(|error| unreadable("cannot read the runtime metadata", error))
+        })?;
+
+        if !input.is_empty() {
+            return Err(DecodeError::Malformed(format!(
+                "{} bytes are left over after the runtime metadata",
+                input.len()
+            )));
+        }
 
         match prefixed.1 {
             RuntimeMetadata::V14(metadata) => {
@@ -257,7 +400,18 @@ impl Metadata {
     /// - a struct with named fields is an object, one with a single unnamed
     ///   field is that field, one with several is a list;
     /// - lists, arrays and tuples are lists.
+    ///
+    /// Fails with [`DecodeError::TooLarge`] before decoding anything when
+    /// `bytes` is longer than [`super::DEFAULT_MAX_BLOCK_SIZE`]: no extrinsic
+    /// is longer than the block that holds it.
     pub fn extrinsic(&self, bytes: &[u8]) -> Result<Extrinsic, DecodeError> {
+        super::check_size(bytes, super::DEFAULT_MAX_BLOCK_SIZE)?;
+        self.extrinsic_in_block(bytes)
+    }
+
+    /// Like [`Metadata::extrinsic`], for an extrinsic of a block whose size
+    /// was already checked, perhaps against a limit above the default.
+    pub(super) fn extrinsic_in_block(&self, bytes: &[u8]) -> Result<Extrinsic, DecodeError> {
         let mut input = bytes;
 
         let length = Compact::<u32>::decode(&mut input)
@@ -327,47 +481,10 @@ impl Metadata {
     }
 
     /// Reads a value of type `ty` from the start of `input`, and moves `input`
-    /// past it. The bytes are checked against [`bounds`] first, so that
-    /// `scale-value` neither allocates for a length the bytes cannot hold nor
-    /// nests deep enough to overflow the stack.
-    ///
-    /// Values nested deeper than 64 levels (never seen in normal Midnight
-    /// blocks, only near [`bounds::MAX_DEPTH`]) are decoded on a scoped thread
-    /// with an 8 MiB stack so unoptimized debug builds cannot overflow a 2 MiB
-    /// caller stack inside `scale-decode`.
+    /// past it, within [`bounds`], on a large stack when deeply nested, and
+    /// with panics in `scale-value` returned as [`DecodeError::Malformed`].
     pub(super) fn value(&self, input: &mut &[u8], ty: u32) -> Result<Value<u32>, DecodeError> {
-        const INLINE_MAX_DEPTH: usize = 64;
-        const DEEP_DECODE_STACK: usize = 8 * 1024 * 1024;
-
-        let depth = bounds::check_with_depth(&self.types, ty, input)?;
-
-        if depth <= INLINE_MAX_DEPTH {
-            return scale_value::scale::decode_as_type(input, ty, &self.types)
-                .map_err(|error| DecodeError::Malformed(error.to_string()));
-        }
-
-        let types = &self.types;
-        let mut cursor = *input;
-        let result = std::thread::scope(|scope| {
-            let handle = std::thread::Builder::new()
-                .name("midnight-scale-decode".into())
-                .stack_size(DEEP_DECODE_STACK)
-                .spawn_scoped(scope, || {
-                    let decoded = scale_value::scale::decode_as_type(&mut cursor, ty, types)
-                        .map_err(|error| DecodeError::Malformed(error.to_string()));
-                    (decoded, cursor)
-                })
-                .map_err(|error| {
-                    DecodeError::Malformed(format!("could not start decode thread: {error}"))
-                })?;
-
-            handle.join().map_err(|_| {
-                DecodeError::Malformed("scale decoder panicked on deeply nested value".into())
-            })
-        })?;
-
-        *input = result.1;
-        result.0
+        decode_value(&self.types, ty, input)
     }
 
     /// Reads a value of type `ty` that takes all of `input`. `what` names the
@@ -1223,5 +1340,159 @@ pub(super) mod tests {
         let error = Metadata::decode(b"not metadata").err().unwrap();
 
         assert!(error.to_string().contains("metadata"), "{error}");
+    }
+}
+
+#[cfg(test)]
+mod panic_containment_tests {
+    use scale_info::{PortableRegistry, Registry, TypeInfo, meta_type};
+
+    use super::*;
+
+    #[derive(TypeInfo)]
+    #[allow(dead_code)]
+    enum Nest {
+        Deeper(Box<Nest>),
+        Leaf,
+    }
+
+    /// A registry holding [`Nest`], and the bytes of a [`Nest`] value
+    /// `levels` deep: `levels` times `Deeper`, then `Leaf`.
+    fn nest(levels: usize) -> (PortableRegistry, u32, Vec<u8>) {
+        let mut registry = Registry::new();
+        let ty = registry.register_type(&meta_type::<Nest>()).id;
+        let mut bytes = vec![0x00; levels];
+        bytes.push(0x01);
+
+        (PortableRegistry::from(registry), ty, bytes)
+    }
+
+    fn panicking_decoder(
+        _: &mut &[u8],
+        _: u32,
+        _: &PortableRegistry,
+    ) -> Result<Value<u32>, scale_value::scale::DecodeError> {
+        panic!("upstream decoder bug")
+    }
+
+    #[test]
+    fn a_shallow_value_whose_decoder_panics_is_malformed_not_a_panic() {
+        let (types, ty, bytes) = nest(3);
+        let mut input = bytes.as_slice();
+
+        let error = decode_value_with(&types, ty, &mut input, panicking_decoder).unwrap_err();
+
+        assert!(
+            matches!(&error, DecodeError::Malformed(why)
+                if why.contains("panicked") && why.contains("upstream decoder bug")),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_deeply_nested_value_whose_decoder_panics_is_malformed_not_a_panic() {
+        let (types, ty, bytes) = nest(INLINE_MAX_DEPTH + 10);
+        let mut input = bytes.as_slice();
+
+        let error = decode_value_with(&types, ty, &mut input, panicking_decoder).unwrap_err();
+
+        assert!(
+            matches!(&error, DecodeError::Malformed(why)
+                if why.contains("panicked") && why.contains("upstream decoder bug")),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_value_read_inline_or_on_the_deep_stack_moves_input_past_it() {
+        for levels in [3, INLINE_MAX_DEPTH + 10] {
+            let (types, ty, mut bytes) = nest(levels);
+            bytes.extend([0xaa, 0xbb]);
+            let mut input = bytes.as_slice();
+
+            decode_value(&types, ty, &mut input).unwrap();
+
+            assert_eq!(input, [0xaa, 0xbb], "{levels} levels");
+        }
+    }
+
+    #[test]
+    fn a_panic_in_an_upstream_decoder_is_malformed_naming_what_panicked() {
+        let string_panic =
+            contain_panic::<()>("the runtime metadata decoder", || panic!("boom {}", 42))
+                .unwrap_err();
+        assert_eq!(
+            string_panic,
+            DecodeError::Malformed("the runtime metadata decoder panicked: boom 42".into())
+        );
+
+        let opaque_panic =
+            contain_panic::<()>("the decoder", || std::panic::panic_any(7_u32)).unwrap_err();
+        assert_eq!(
+            opaque_panic,
+            DecodeError::Malformed("the decoder panicked".into())
+        );
+
+        assert_eq!(contain_panic("the decoder", || Ok(5)), Ok(5));
+    }
+}
+
+#[cfg(test)]
+mod hardening_tests {
+    use super::tests::preprod_metadata;
+    use super::*;
+
+    fn preprod_metadata_bytes() -> Vec<u8> {
+        let hex_str = include_str!("../../tests/fixtures/preprod_metadata.hex");
+        hex::decode(hex_str.trim().trim_start_matches("0x")).unwrap()
+    }
+
+    #[test]
+    fn metadata_without_the_meta_magic_is_malformed() {
+        let mut bytes = preprod_metadata_bytes();
+        bytes[..4].copy_from_slice(b"XXXX");
+
+        let error = Metadata::decode(&bytes).unwrap_err();
+
+        assert!(
+            matches!(&error, DecodeError::Malformed(why) if why.contains("magic")),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn metadata_of_an_unsupported_version_is_refused_before_it_is_decoded() {
+        for version in [13_u8, 16, 255] {
+            // The bytes after the version are not metadata of any version: a
+            // decoder that read them would fail with a different error.
+            let mut bytes = b"meta".to_vec();
+            bytes.push(version);
+            bytes.extend([0xff; 32]);
+
+            let error = Metadata::decode(&bytes).unwrap_err();
+
+            assert_eq!(
+                error,
+                DecodeError::Malformed(format!(
+                    "the runtime metadata is version {version}; only versions 14 and 15 are \
+                     supported"
+                )),
+            );
+        }
+    }
+
+    #[test]
+    fn an_extrinsic_longer_than_the_default_block_size_is_too_large() {
+        let bytes = vec![0_u8; crate::block::DEFAULT_MAX_BLOCK_SIZE + 1];
+
+        let error = preprod_metadata().extrinsic(&bytes).unwrap_err();
+
+        assert_eq!(
+            error,
+            DecodeError::TooLarge {
+                size: crate::block::DEFAULT_MAX_BLOCK_SIZE + 1,
+                limit: crate::block::DEFAULT_MAX_BLOCK_SIZE,
+            }
+        );
     }
 }

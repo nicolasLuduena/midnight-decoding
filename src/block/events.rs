@@ -50,7 +50,23 @@ impl Metadata {
     /// Events are checked against [`super::bounds`] before decoding. Because a
     /// SCALE list cannot be parsed past a corrupted record, any decode error
     /// fails the whole list rather than returning a truncated prefix.
+    ///
+    /// Fails with [`DecodeError::TooLarge`] when `bytes` is longer than
+    /// [`super::DEFAULT_MAX_EVENTS_SIZE`]; use
+    /// [`Metadata::events_with_max_size`] to choose the limit.
     pub fn events(&self, bytes: &[u8]) -> Result<Vec<Event>, DecodeError> {
+        self.events_with_max_size(bytes, super::DEFAULT_MAX_EVENTS_SIZE)
+    }
+
+    /// Like [`Metadata::events`], failing with [`DecodeError::TooLarge`]
+    /// before decoding anything when `bytes` is longer than `max_size`.
+    pub fn events_with_max_size(
+        &self,
+        bytes: &[u8],
+        max_size: usize,
+    ) -> Result<Vec<Event>, DecodeError> {
+        super::check_size(bytes, max_size)?;
+
         let ty = self.events_type().ok_or_else(|| {
             DecodeError::Malformed(
                 "the runtime metadata has no `System.Events` storage entry".into(),
