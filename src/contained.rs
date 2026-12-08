@@ -276,6 +276,18 @@ impl Pool {
     }
 }
 
+/// Runs a raw-byte limit `check` inline on the caller's thread, catching any
+/// panic as [`catch_panic`] does.
+///
+/// Callers run the allocation-free pre-decode checks here before copying the
+/// input for a decoder thread, so hostile inputs those checks refuse are
+/// neither copied nor queued behind other decodes. The checks iterate rather
+/// than recurse, so the caller's stack is enough.
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+pub(crate) fn check_inline(check: impl FnOnce() -> Result<(), ReadError>) -> Result<(), Error> {
+    catch_panic(check)?.map_err(ReadError::into_error)
+}
+
 /// Runs `f` inline on the current thread while catching any unwinding panic and
 /// converting it into [`Error::LedgerFailed`].
 ///

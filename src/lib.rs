@@ -338,6 +338,7 @@ pub fn read_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tran
         LedgerVersion::V8 => {
             #[cfg(feature = "ledger-8")]
             {
+                contained::check_inline(|| v8::check_node_graph(bytes, limits))?;
                 let bytes = bytes.to_vec();
                 contained::run_contained(contained::READER_STACK, move || v8::read(&bytes, limits))
             }
@@ -349,6 +350,7 @@ pub fn read_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tran
         LedgerVersion::V9 => {
             #[cfg(feature = "ledger-9")]
             {
+                contained::check_inline(|| v9::check_node_graph(bytes, limits))?;
                 let bytes = bytes.to_vec();
                 contained::run_contained(contained::READER_STACK, move || v9::read(&bytes, limits))
             }

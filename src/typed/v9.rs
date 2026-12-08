@@ -46,6 +46,7 @@ pub use midnight_zswap;
 
 use crate::LedgerVersion;
 use crate::read_system::v9::decode as decode_sys;
+use crate::v9::check_node_graph as check_tx;
 use crate::v9::decode as decode_tx;
 
 const LEDGER_VERSION: LedgerVersion = LedgerVersion::V9;

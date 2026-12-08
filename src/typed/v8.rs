@@ -47,6 +47,7 @@ pub use midnight_zswap_v8 as midnight_zswap;
 
 use crate::LedgerVersion;
 use crate::read_system::v8::decode as decode_sys;
+use crate::v8::check_node_graph as check_tx;
 use crate::v8::decode as decode_tx;
 
 const LEDGER_VERSION: LedgerVersion = LedgerVersion::V8;

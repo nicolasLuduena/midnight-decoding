@@ -4,7 +4,7 @@
 //! `#[path = "shared.rs"]` and provides `LEDGER_VERSION`, `Transaction`,
 //! `SystemTransaction`, `decode_tx`, and `decode_sys`.
 
-use super::{LEDGER_VERSION, SystemTransaction, Transaction, decode_sys, decode_tx};
+use super::{LEDGER_VERSION, SystemTransaction, Transaction, check_tx, decode_sys, decode_tx};
 use crate::{Error, Limits, PayloadKind};
 
 /// Decodes serialized transaction bytes for this ledger version into its
@@ -71,6 +71,7 @@ pub fn decode_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tr
         bytes,
         limits.max_transaction_size,
         PayloadKind::Transaction(LEDGER_VERSION),
+        |bytes| check_tx(bytes, limits),
         move |bytes| decode_tx(bytes, limits),
     )
 }
@@ -148,6 +149,7 @@ pub fn decode_system_transaction_with_limits(
         bytes,
         limits.max_transaction_size,
         PayloadKind::SystemTransaction(LEDGER_VERSION),
+        |_| Ok(()),
         move |bytes| decode_sys(bytes, limits.max_items),
     )
 }
