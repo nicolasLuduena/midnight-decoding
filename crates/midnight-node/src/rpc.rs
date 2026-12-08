@@ -13,6 +13,7 @@ use midnight_decoding::block::{Block, Hash, Header, hex_hash, json_hash};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::Error;
@@ -25,6 +26,15 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How long to wait for a new head before treating the connection as dead.
 const HEAD_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Default largest incoming WebSocket message: 64 MiB.
+const MAX_MESSAGE_SIZE: usize = 64 << 20;
+
+/// Default largest incoming WebSocket frame payload: 16 MiB.
+const MAX_FRAME_SIZE: usize = 16 << 20;
+
+/// Largest payload of a WebSocket control frame (RFC 6455, section 5.5).
+const MAX_CONTROL_PAYLOAD: usize = 125;
 
 /// Notification method sent by `chain_subscribeNewHeads`.
 const NEW_HEAD: &str = "chain_newHead";
@@ -67,6 +77,52 @@ impl Default for Timeouts {
     }
 }
 
+/// Size limits on what a node may send over a [`Client`] connection.
+///
+/// A message or frame over its limit fails the read with
+/// [`Error::Connection`], so a misbehaving node cannot make the client buffer
+/// unbounded data. `None` removes a limit.
+///
+/// A frame can never be larger than the message it belongs to, so the frame
+/// limit applied is at most the message limit (but never below the 125 bytes a
+/// control frame may carry). A frame announcing more is refused on its header,
+/// before any of its payload is buffered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WebSocketLimits {
+    /// Largest incoming message in bytes, after reassembling its frames.
+    pub max_message_size: Option<usize>,
+    /// Largest incoming frame payload in bytes.
+    pub max_frame_size: Option<usize>,
+}
+
+impl Default for WebSocketLimits {
+    /// 64 MiB per message and 16 MiB per frame.
+    fn default() -> Self {
+        Self {
+            max_message_size: Some(MAX_MESSAGE_SIZE),
+            max_frame_size: Some(MAX_FRAME_SIZE),
+        }
+    }
+}
+
+impl WebSocketLimits {
+    fn config(self) -> WebSocketConfig {
+        let max_frame_size = match (self.max_message_size, self.max_frame_size) {
+            (Some(message), frame) => {
+                let message = message.max(MAX_CONTROL_PAYLOAD);
+                Some(frame.map_or(message, |frame| frame.min(message)))
+            }
+            (None, frame) => frame,
+        };
+
+        WebSocketConfig {
+            max_message_size: self.max_message_size,
+            max_frame_size,
+            ..WebSocketConfig::default()
+        }
+    }
+}
+
 /// A JSON-RPC over WebSocket client for a Midnight Substrate node.
 pub struct Client {
     socket: Socket,
@@ -77,6 +133,12 @@ pub struct Client {
     head_method: &'static str,
     /// The newest head announced by the node and not yet taken.
     head: Option<Header>,
+    /// A connection failure met while a head was waiting to be taken, held
+    /// back so that head is handed over first, and reported by the next read.
+    failure: Option<Error>,
+    /// Whether a pong to the node's ping may still sit unflushed in the write
+    /// buffer, because the read that answered the ping was cancelled.
+    pong_unflushed: bool,
 }
 
 fn lost(reason: impl std::fmt::Display) -> Error {
@@ -91,15 +153,26 @@ impl Client {
     }
 
     /// Connects to a Midnight node at a `ws://` or `wss://` URL with custom
-    /// [`Timeouts`].
+    /// [`Timeouts`] and default [`WebSocketLimits`].
     pub async fn connect_with_timeouts(url: &str, timeouts: Timeouts) -> Result<Self, Error> {
+        Self::connect_with_config(url, timeouts, WebSocketLimits::default()).await
+    }
+
+    /// Connects to a Midnight node at a `ws://` or `wss://` URL with custom
+    /// [`Timeouts`] and [`WebSocketLimits`].
+    pub async fn connect_with_config(
+        url: &str,
+        timeouts: Timeouts,
+        limits: WebSocketLimits,
+    ) -> Result<Self, Error> {
         ensure_tls_provider();
 
-        let (socket, _) =
-            tokio::time::timeout(timeouts.connect, tokio_tungstenite::connect_async(url))
-                .await
-                .map_err(|_| lost(format!("timed out connecting to {url}")))?
-                .map_err(lost)?;
+        let connecting =
+            tokio_tungstenite::connect_async_with_config(url, Some(limits.config()), false);
+        let (socket, _) = tokio::time::timeout(timeouts.connect, connecting)
+            .await
+            .map_err(|_| lost(format!("timed out connecting to {url}")))?
+            .map_err(lost)?;
 
         Ok(Self {
             socket,
@@ -107,6 +180,8 @@ impl Client {
             timeouts,
             head_method: NEW_HEAD,
             head: None,
+            failure: None,
+            pong_unflushed: false,
         })
     }
 
@@ -145,9 +220,20 @@ impl Client {
 
     /// Returns the newest announced head already buffered on the socket
     /// without waiting.
+    ///
+    /// If the connection fails after a head was received, that head is still
+    /// returned and the next call reports the failure.
     pub fn newest_head(&mut self) -> Result<Option<Header>, Error> {
-        while let Some(message) = self.receive().now_or_never().transpose()? {
-            self.note(&message)?;
+        loop {
+            match self.receive().now_or_never() {
+                None => break,
+                Some(Ok(message)) => self.note(&message)?,
+                Some(Err(error @ Error::Connection(_))) if self.head.is_some() => {
+                    self.failure = Some(error);
+                    break;
+                }
+                Some(Err(error)) => return Err(error),
+            }
         }
 
         Ok(self.head.take())
@@ -401,6 +487,15 @@ impl Client {
     }
 
     async fn receive(&mut self) -> Result<Value, Error> {
+        if let Some(error) = self.failure.take() {
+            return Err(error);
+        }
+
+        if self.pong_unflushed {
+            self.socket.flush().await.map_err(lost)?;
+            self.pong_unflushed = false;
+        }
+
         loop {
             let frame = match self.socket.next().await {
                 Some(Ok(frame)) => frame,
@@ -413,8 +508,18 @@ impl Client {
                     return serde_json::from_str(&text)
                         .map_err(|error| Error::Shape(format!("unreadable message: {error}")));
                 }
+                // Answer at once: an idle head subscription sends nothing else,
+                // so a queued pong would otherwise wait for the next request.
+                Message::Ping(payload) => {
+                    self.pong_unflushed = true;
+                    self.socket
+                        .send(Message::Pong(payload))
+                        .await
+                        .map_err(lost)?;
+                    self.pong_unflushed = false;
+                }
                 Message::Close(_) => return Err(lost("the node closed the connection")),
-                _ => {}
+                Message::Binary(_) | Message::Pong(_) | Message::Frame(_) => {}
             }
         }
     }

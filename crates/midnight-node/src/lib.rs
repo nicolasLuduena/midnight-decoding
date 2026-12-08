@@ -26,19 +26,20 @@
 )]
 
 mod follower;
+mod metadata_cache;
 mod network;
 mod rpc;
 mod trail;
 
 pub use follower::{
-    DEFAULT_REMEMBERED_BLOCKS, FollowError, FollowEvent, FollowMode, FollowedBlock, Follower,
-    FollowerConfig, RetryPolicy, Start,
+    DEFAULT_MAX_CACHED_METADATA, DEFAULT_REMEMBERED_BLOCKS, FollowError, FollowEvent, FollowMode,
+    FollowedBlock, Follower, FollowerConfig, RetryPolicy, Start,
 };
 pub use midnight_decoding::block::{
     Block, BlockRef, DecodeError, DecodedBlock, Event, Hash, Header, Metadata, Phase, parse_hash,
 };
 pub use network::{Network, WrongNetwork};
-pub use rpc::{Client, EVENTS_STORAGE_KEY, Timeouts};
+pub use rpc::{Client, EVENTS_STORAGE_KEY, Timeouts, WebSocketLimits};
 pub use trail::{
     Found, Place, Rejoin, RejoinError, StartOnNode, Step, TooDeep, Trail, find_start, rejoin,
 };
