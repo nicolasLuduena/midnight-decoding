@@ -2,7 +2,7 @@
 //!
 //! Available when the `ledger-8` feature is enabled.
 //!
-//! Decoding through this module runs on a dedicated 64 MiB stack thread.
+//! Decoding through this module runs on a pooled 64 MiB-stack decoder thread.
 //! User-transaction decoders enforce `max_transaction_size`, `max_nodes`,
 //! `max_child_refs`, and Ledger 8's `max_written_out_nodes` (configurable via
 //! [`decode_transaction_with_limits`]). System-transaction decoders enforce

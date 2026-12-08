@@ -9,7 +9,7 @@
 //! - [`read_transaction`] and [`read_transaction_with_limits`] decode
 //!   untrusted transaction bytes into a plain, version-neutral [`Transaction`]
 //!   description, enforcing configurable [`Limits`] and running each decode on
-//!   a dedicated thread with a large stack so panics and deep nesting are
+//!   a pooled decoder thread with a large stack so panics and deep nesting are
 //!   safely contained.
 //! - [`read_system_transaction`] and [`read_system_transaction_with_limits`]
 //!   do the same for chain-generated system transactions, returning a plain,
@@ -169,7 +169,7 @@ impl Inspection {
 /// Every variant except [`Error::Unavailable`] describes a property of the
 /// input bytes or build configuration, so calling again with the same bytes
 /// returns the same error. [`Error::Unavailable`] indicates a transient
-/// host-level failure (such as being unable to spawn the reader thread), so
+/// host-level failure (such as being unable to start a decoder thread), so
 /// retrying later may succeed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -223,7 +223,7 @@ pub enum Error {
     LedgerFailed(String),
 
     /// The transaction could not be read right now due to a host-level failure
-    /// such as being unable to spawn the reader thread. Retrying later may
+    /// such as being unable to start a decoder thread. Retrying later may
     /// succeed.
     #[error("the transaction could not be read right now: {0}")]
     Unavailable(String),
@@ -285,7 +285,8 @@ pub fn inspect(bytes: &[u8]) -> Result<Inspection, Error> {
 ///
 /// Dispatches by exact serialization tag to the matching ledger version's
 /// crates, verifies structural limits before walking lists, and runs decoding
-/// on a dedicated thread so panics and deep nesting are safely contained.
+/// on a pooled 64 MiB-stack decoder thread so panics and deep nesting are
+/// safely contained.
 ///
 /// # Errors
 ///
@@ -302,7 +303,7 @@ pub fn inspect(bytes: &[u8]) -> Result<Inspection, Error> {
 /// - [`Error::Malformed`] if deserialization fails or the payload is a system
 ///   transaction rather than a user transaction.
 /// - [`Error::LedgerFailed`] if the upstream ledger crate panics.
-/// - [`Error::Unavailable`] if the reader thread could not be started.
+/// - [`Error::Unavailable`] if no decoder thread could be started.
 ///
 /// # Examples
 ///
@@ -337,7 +338,8 @@ pub fn read_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tran
         LedgerVersion::V8 => {
             #[cfg(feature = "ledger-8")]
             {
-                contained::run_contained(contained::READER_STACK, || v8::read(bytes, limits))
+                let bytes = bytes.to_vec();
+                contained::run_contained(contained::READER_STACK, move || v8::read(&bytes, limits))
             }
             #[cfg(not(feature = "ledger-8"))]
             {
@@ -347,7 +349,8 @@ pub fn read_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tran
         LedgerVersion::V9 => {
             #[cfg(feature = "ledger-9")]
             {
-                contained::run_contained(contained::READER_STACK, || v9::read(bytes, limits))
+                let bytes = bytes.to_vec();
+                contained::run_contained(contained::READER_STACK, move || v9::read(&bytes, limits))
             }
             #[cfg(not(feature = "ledger-9"))]
             {
@@ -362,7 +365,7 @@ pub fn read_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tran
 ///
 /// Dispatches by exact serialization tag to the matching ledger version's
 /// crates, verifies list lengths against [`Limits::max_items`] before walking
-/// them, and runs decoding on a dedicated thread so panics and deep nesting
+/// them, and runs decoding on a pooled 64 MiB-stack decoder thread so panics and deep nesting
 /// are safely contained.
 ///
 /// # Errors
@@ -377,7 +380,7 @@ pub fn read_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tran
 /// - [`Error::Malformed`] if deserialization fails or the payload is a user
 ///   transaction rather than a system transaction.
 /// - [`Error::LedgerFailed`] if the upstream ledger crate panics.
-/// - [`Error::Unavailable`] if the reader thread could not be started.
+/// - [`Error::Unavailable`] if no decoder thread could be started.
 ///
 /// # Examples
 ///
@@ -415,8 +418,9 @@ pub fn read_system_transaction_with_limits(
         LedgerVersion::V8 => {
             #[cfg(feature = "ledger-8")]
             {
-                contained::run_contained(contained::READER_STACK, || {
-                    read_system::v8::read(bytes, limits)
+                let bytes = bytes.to_vec();
+                contained::run_contained(contained::READER_STACK, move || {
+                    read_system::v8::read(&bytes, limits)
                 })
             }
             #[cfg(not(feature = "ledger-8"))]
@@ -427,8 +431,9 @@ pub fn read_system_transaction_with_limits(
         LedgerVersion::V9 => {
             #[cfg(feature = "ledger-9")]
             {
-                contained::run_contained(contained::READER_STACK, || {
-                    read_system::v9::read(bytes, limits)
+                let bytes = bytes.to_vec();
+                contained::run_contained(contained::READER_STACK, move || {
+                    read_system::v9::read(&bytes, limits)
                 })
             }
             #[cfg(not(feature = "ledger-9"))]

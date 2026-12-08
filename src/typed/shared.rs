@@ -12,7 +12,7 @@ use crate::{Error, Limits, PayloadKind};
 ///
 /// Enforces the default maximum transaction size, storage-node count, and
 /// child-reference limits (plus Ledger 8's written-out node limit) and runs
-/// decoding on a dedicated 64 MiB stack thread so panics become
+/// decoding on a pooled 64 MiB-stack decoder thread so panics become
 /// [`Error::LedgerFailed`] and deep nesting cannot overflow the caller's
 /// stack. The remaining fields in [`Limits`] apply only to Read; walking the
 /// returned upstream type is the caller's responsibility.
@@ -30,7 +30,7 @@ use crate::{Error, Limits, PayloadKind};
 ///   system transaction (naming the tag given), or if deserialization fails.
 /// - [`Error::LedgerFailed`] if an upstream crate for this ledger version
 ///   panics.
-/// - [`Error::Unavailable`] if the reader thread could not be started.
+/// - [`Error::Unavailable`] if no decoder thread could be started.
 pub fn decode_transaction(bytes: &[u8]) -> Result<Transaction, Error> {
     decode_transaction_with_limits(bytes, Limits::default())
 }
@@ -71,7 +71,7 @@ pub fn decode_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tr
         bytes,
         limits.max_transaction_size,
         PayloadKind::Transaction(LEDGER_VERSION),
-        |bytes| decode_tx(bytes, limits),
+        move |bytes| decode_tx(bytes, limits),
     )
 }
 
@@ -81,7 +81,7 @@ pub fn decode_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tr
 /// Enforces the default maximum transaction size and checks every list-length
 /// prefix against [`crate::DEFAULT_MAX_ITEMS`] from the raw bytes before
 /// upstream deserialization can pre-allocate from it. Decoding runs on a
-/// dedicated 64 MiB stack thread so panics become [`Error::LedgerFailed`] and
+/// pooled 64 MiB-stack decoder thread so panics become [`Error::LedgerFailed`] and
 /// deep nesting cannot overflow the caller's stack. The remaining fields in
 /// [`Limits`] do not apply to system transactions; walking the returned
 /// upstream type is the caller's responsibility.
@@ -100,7 +100,7 @@ pub fn decode_transaction_with_limits(bytes: &[u8], limits: Limits) -> Result<Tr
 ///   more items than bytes remain after it, or if deserialization fails.
 /// - [`Error::LedgerFailed`] if an upstream crate for this ledger version
 ///   panics.
-/// - [`Error::Unavailable`] if the reader thread could not be started.
+/// - [`Error::Unavailable`] if no decoder thread could be started.
 pub fn decode_system_transaction(bytes: &[u8]) -> Result<SystemTransaction, Error> {
     decode_system_transaction_with_limits(bytes, Limits::default())
 }
@@ -148,6 +148,6 @@ pub fn decode_system_transaction_with_limits(
         bytes,
         limits.max_transaction_size,
         PayloadKind::SystemTransaction(LEDGER_VERSION),
-        |bytes| decode_sys(bytes, limits.max_items),
+        move |bytes| decode_sys(bytes, limits.max_items),
     )
 }

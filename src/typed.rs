@@ -19,7 +19,7 @@
 //!
 //! # Safety limits and caller responsibility
 //!
-//! Typed decode runs on the same dedicated 64 MiB stack thread as
+//! Typed decode runs on the same pooled 64 MiB-stack decoder thread as
 //! [`crate::read_transaction`] and [`crate::read_system_transaction`], turning
 //! upstream panics into [`crate::Error::LedgerFailed`] and thread spawn
 //! failures into [`crate::Error::Unavailable`].
@@ -61,15 +61,16 @@ use crate::{Error, PayloadKind, contained, tags};
 
 /// Runs a typed decode after enforcing `max_size`, validating that the
 /// serialization tag matches `expected`, and isolating execution on the
-/// dedicated 64 MiB reader stack.
-fn decode_inner<T: Send>(
+/// 64 MiB stack of a pooled decoder thread.
+fn decode_inner<T: Send + 'static>(
     bytes: &[u8],
     max_size: usize,
     expected: PayloadKind,
-    decode: impl FnOnce(&[u8]) -> Result<T, contained::ReadError> + Send,
+    decode: impl FnOnce(&[u8]) -> Result<T, contained::ReadError> + Send + 'static,
 ) -> Result<T, Error> {
     tags::check_header(bytes, max_size, tags::ExpectedPayload::Exact(expected))?;
-    contained::run_contained(contained::READER_STACK, || decode(bytes))
+    let bytes = bytes.to_vec();
+    contained::run_contained(contained::READER_STACK, move || decode(&bytes))
 }
 
 #[cfg(feature = "ledger-8")]
