@@ -8,7 +8,8 @@
 use midnight_decoding::typed::midnight_base_crypto::hash::HashOutput;
 use midnight_decoding::typed::midnight_serialize::tagged_serialize;
 use midnight_decoding::{
-    DEFAULT_MAX_ITEMS, DEFAULT_MAX_TRANSACTION_SIZE, Error, inspect, read_system_transaction,
+    DEFAULT_MAX_ITEMS, DEFAULT_MAX_TRANSACTION_SIZE, Error, Limits, inspect,
+    read_system_transaction,
 };
 
 use super::typed_version::{self, SystemTransaction, midnight_coin_structure, midnight_ledger};
@@ -96,7 +97,7 @@ fn enforces_default_and_custom_max_size_and_rejects_malformed_bytes() {
 }
 
 #[test]
-fn read_item_limits_do_not_apply_to_typed_system_transaction_decode() {
+fn default_item_limit_applies_to_typed_system_transaction_decode_and_can_be_raised() {
     let output = midnight_ledger::structure::OutputInstructionShielded {
         amount: 1,
         target_key: midnight_coin_structure::coin::PublicKey(HashOutput([1; 32])),
@@ -114,6 +115,20 @@ fn read_item_limits_do_not_apply_to_typed_system_transaction_decode() {
         Err(Error::LimitExceeded(_))
     ));
 
-    let decoded = typed_version::decode_system_transaction(&bytes).unwrap();
+    let err = typed_version::decode_system_transaction(&bytes).unwrap_err();
+    assert!(matches!(err, Error::LimitExceeded(_)), "{err:?}");
+    assert!(!err.is_retryable());
+    assert_no_tool_name(&err);
+
+    let err = typed_version::decode_system_transaction_with_max_size(
+        &bytes,
+        DEFAULT_MAX_TRANSACTION_SIZE,
+    )
+    .unwrap_err();
+    assert!(matches!(err, Error::LimitExceeded(_)), "{err:?}");
+
+    let mut raised = Limits::default();
+    raised.max_items = DEFAULT_MAX_ITEMS + 1;
+    let decoded = typed_version::decode_system_transaction_with_limits(&bytes, raised).unwrap();
     assert_eq!(decoded, tx);
 }

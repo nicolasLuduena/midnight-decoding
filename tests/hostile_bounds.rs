@@ -295,26 +295,31 @@ fn oversized_payload_rejected_as_too_large_with_tiny_allocation_and_time() {
 }
 
 #[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
-fn check_forged_system_list_length_prefix(label_prefix: &str, sys_tag: &str) {
-    use midnight_decoding::DEFAULT_MAX_ITEMS;
+const SYSTEM_LIST_VARIANTS: &[(&str, &[u8])] = &[
+    ("DistributeNight", &[1u8, 0u8]),
+    ("PayFromTreasuryShielded", &[3u8]),
+    ("PayFromTreasuryUnshielded", &[4u8]),
+    ("CNightGeneratesDustUpdate", &[6u8]),
+];
+
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+fn forged_system_list_payload(sys_tag: &str, header: &[u8], forged_len: u32) -> Vec<u8> {
     use midnight_decoding::typed::midnight_serialize::Serializable;
 
-    let mut max_u32 = Vec::new();
-    Serializable::serialize(&u32::MAX, &mut max_u32).unwrap();
+    let mut out = sys_tag.as_bytes().to_vec();
+    out.extend_from_slice(header);
+    Serializable::serialize(&forged_len, &mut out).unwrap();
+    out
+}
+
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+fn check_forged_system_list_length_prefix(label_prefix: &str, sys_tag: &str) {
+    use midnight_decoding::DEFAULT_MAX_ITEMS;
 
     // Every list-bearing SystemTransaction variant header followed immediately
     // by a forged `0xFFFF_FFFF` element count and zero element bytes.
-    let variants: &[(&str, &[u8])] = &[
-        ("DistributeNight", &[1u8, 0u8]),
-        ("PayFromTreasuryShielded", &[3u8]),
-        ("PayFromTreasuryUnshielded", &[4u8]),
-        ("CNightGeneratesDustUpdate", &[6u8]),
-    ];
-
-    for (variant, header) in variants {
-        let mut forged = sys_tag.as_bytes().to_vec();
-        forged.extend_from_slice(header);
-        forged.extend_from_slice(&max_u32);
+    for &(variant, header) in SYSTEM_LIST_VARIANTS {
+        let forged = forged_system_list_payload(sys_tag, header, u32::MAX);
 
         let (res, m) = measure_alloc(|| read_system_transaction(&forged));
         eprintln!(
@@ -347,6 +352,107 @@ fn check_forged_system_list_length_prefix(label_prefix: &str, sys_tag: &str) {
         assert!(
             m.elapsed < Duration::from_millis(100),
             "{label_prefix} {variant}: expected < 100ms, got {m:?}"
+        );
+    }
+}
+
+#[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
+fn check_typed_forged_system_list_length_prefix(
+    label_prefix: &str,
+    sys_tag: &str,
+    typed_decode: fn(&[u8]) -> Result<(), Error>,
+    typed_decode_with_max_size: fn(&[u8], usize) -> Result<(), Error>,
+    typed_decode_with_limits: fn(&[u8], Limits) -> Result<(), Error>,
+) {
+    use midnight_decoding::DEFAULT_MAX_ITEMS;
+
+    let mut tight_limits = Limits::default();
+    tight_limits.max_items = 10;
+
+    for &(variant, header) in SYSTEM_LIST_VARIANTS {
+        let forged_max = forged_system_list_payload(sys_tag, header, u32::MAX);
+
+        let calls: [(&str, Result<(), Error>, Measurement); 3] = [
+            {
+                let (res, m) = measure_alloc(|| typed_decode(&forged_max));
+                ("decode_system_transaction (0xFFFFFFFF len)", res, m)
+            },
+            {
+                let (res, m) = measure_alloc(|| {
+                    typed_decode_with_max_size(&forged_max, DEFAULT_MAX_TRANSACTION_SIZE)
+                });
+                (
+                    "decode_system_transaction_with_max_size (0xFFFFFFFF len)",
+                    res,
+                    m,
+                )
+            },
+            {
+                let (res, m) =
+                    measure_alloc(|| typed_decode_with_limits(&forged_max, Limits::default()));
+                (
+                    "decode_system_transaction_with_limits (0xFFFFFFFF len)",
+                    res,
+                    m,
+                )
+            },
+        ];
+
+        for (op_label, res, m) in calls {
+            eprintln!(
+                "[hostile_bounds] {label_prefix} typed {variant} {op_label}: total={}B peak={}B elapsed={:?}",
+                m.total_allocated, m.peak_live, m.elapsed
+            );
+            let err = res.unwrap_err();
+            assert!(
+                matches!(&err, Error::LimitExceeded(_)),
+                "{label_prefix} typed {variant} {op_label}: expected Error::LimitExceeded, got {err:?}"
+            );
+            assert!(!err.is_retryable());
+            assert_no_tool_name(&err);
+
+            // Must be rejected well before upstream `Vec::deserialize` reserves 32 MiB.
+            assert!(
+                m.total_allocated <= 64 << 10,
+                "{label_prefix} typed {variant} {op_label}: expected <= 64 KiB allocated, got {m:?}"
+            );
+            assert!(
+                m.peak_live <= 64 << 10,
+                "{label_prefix} typed {variant} {op_label}: expected <= 64 KiB peak live, got {m:?}"
+            );
+            assert!(
+                m.elapsed < Duration::from_millis(100),
+                "{label_prefix} typed {variant} {op_label}: expected < 100ms, got {m:?}"
+            );
+        }
+
+        // Caller-supplied `max_items` below `DEFAULT_MAX_ITEMS` must also be
+        // enforced pre-decode rather than after upstream allocation.
+        let forged_at_default =
+            forged_system_list_payload(sys_tag, header, DEFAULT_MAX_ITEMS as u32);
+        let (res, m) = measure_alloc(|| typed_decode_with_limits(&forged_at_default, tight_limits));
+        eprintln!(
+            "[hostile_bounds] {label_prefix} typed {variant} decode_system_transaction_with_limits (DEFAULT_MAX_ITEMS vs 10): total={}B peak={}B elapsed={:?}",
+            m.total_allocated, m.peak_live, m.elapsed
+        );
+        let err = res.unwrap_err();
+        assert!(
+            matches!(&err, Error::LimitExceeded(_)),
+            "{label_prefix} typed {variant} tight max_items: expected Error::LimitExceeded, got {err:?}"
+        );
+        assert!(!err.is_retryable());
+        assert_no_tool_name(&err);
+        assert!(
+            m.total_allocated <= 64 << 10,
+            "{label_prefix} typed {variant} tight max_items: expected <= 64 KiB allocated, got {m:?}"
+        );
+        assert!(
+            m.peak_live <= 64 << 10,
+            "{label_prefix} typed {variant} tight max_items: expected <= 64 KiB peak live, got {m:?}"
+        );
+        assert!(
+            m.elapsed < Duration::from_millis(100),
+            "{label_prefix} typed {variant} tight max_items: expected < 100ms, got {m:?}"
         );
     }
 }
@@ -494,6 +600,18 @@ mod v8 {
     fn system_tx_forged_huge_list_length_is_rejected_before_allocating() {
         let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         check_forged_system_list_length_prefix("v8", LEDGER_8_SYS_TAG);
+    }
+
+    #[test]
+    fn typed_system_tx_forged_huge_list_length_is_rejected_before_allocating() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        check_typed_forged_system_list_length_prefix(
+            "v8",
+            LEDGER_8_SYS_TAG,
+            |b| v8::decode_system_transaction(b).map(|_| ()),
+            |b, max| v8::decode_system_transaction_with_max_size(b, max).map(|_| ()),
+            |b, limits| v8::decode_system_transaction_with_limits(b, limits).map(|_| ()),
+        );
     }
 
     #[test]
@@ -762,6 +880,18 @@ mod v9 {
     fn system_tx_forged_huge_list_length_is_rejected_before_allocating() {
         let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         check_forged_system_list_length_prefix("v9", LEDGER_9_SYS_TAG);
+    }
+
+    #[test]
+    fn typed_system_tx_forged_huge_list_length_is_rejected_before_allocating() {
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        check_typed_forged_system_list_length_prefix(
+            "v9",
+            LEDGER_9_SYS_TAG,
+            |b| v9::decode_system_transaction(b).map(|_| ()),
+            |b, max| v9::decode_system_transaction_with_max_size(b, max).map(|_| ()),
+            |b, limits| v9::decode_system_transaction_with_limits(b, limits).map(|_| ()),
+        );
     }
 
     #[test]

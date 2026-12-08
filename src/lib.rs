@@ -19,9 +19,13 @@
 //!   ledger's own Rust types per version and re-exports the pinned upstream
 //!   crates. Typed user-transaction decoders enforce `max_transaction_size`,
 //!   `max_nodes`, `max_child_refs`, and (on Ledger 8) `max_written_out_nodes`,
-//!   configurable through `decode_transaction_with_limits`, and run with the
-//!   same thread containment as Read. The remaining fields in [`Limits`] apply
-//!   only to Read; walking upstream types is the caller's responsibility.
+//!   configurable through `decode_transaction_with_limits`. Typed
+//!   system-transaction decoders enforce `max_transaction_size` and, before
+//!   upstream deserialization, `max_items` on each list-length prefix,
+//!   configurable through `decode_system_transaction_with_limits`. Both run
+//!   with the same thread containment as Read. The remaining fields in
+//!   [`Limits`] apply only to Read; walking upstream types is the caller's
+//!   responsibility.
 //! - Viewing-key matching (`ViewingKey`, available when at least one ledger
 //!   feature is enabled) finds the shielded outputs and transients of a read
 //!   [`Transaction`] that a 32-byte viewing key can decrypt, recovering each

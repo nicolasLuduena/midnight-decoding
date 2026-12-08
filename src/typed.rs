@@ -30,11 +30,17 @@
 //! the pre-decode storage-node guards [`crate::Limits::max_nodes`],
 //! [`crate::Limits::max_child_refs`], and (on Ledger 8)
 //! [`crate::Limits::max_written_out_nodes`] (`Error::LimitExceeded`).
-//! System-transaction decoders enforce only the byte size limit.
+//! System-transaction decoders (`decode_system_transaction`,
+//! `decode_system_transaction_with_max_size`, and
+//! `decode_system_transaction_with_limits`) enforce
+//! [`crate::Limits::max_transaction_size`] (`Error::TooLarge`) and check each
+//! list-length prefix against [`crate::Limits::max_items`]
+//! (`Error::LimitExceeded`) before upstream deserialization can pre-allocate
+//! from it.
 //!
-//! The remaining fields in [`crate::Limits`] (`max_items`, `max_hashed_bytes`,
-//! `max_intent_hash_bytes`, `max_transcript_ops`, and `max_logged_bytes`) apply
-//! **only to Read**. Walking the returned upstream types safely (including any
+//! The remaining fields in [`crate::Limits`] (`max_hashed_bytes`,
+//! `max_intent_hash_bytes`, `max_transcript_ops`, and `max_logged_bytes`, plus
+//! `max_items` for user transactions) apply **only to Read**. Walking the returned upstream types safely (including any
 //! structurally shared subtrees or large collections they contain) is the
 //! caller's responsibility. Upstream memory use and time grow roughly linearly
 //! with input size (measured at about 1 GiB of peak memory and about 3 seconds
