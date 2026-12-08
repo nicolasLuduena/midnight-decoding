@@ -250,8 +250,8 @@ pub enum SystemStatus {
 /// The extrinsic went through when it has a single `System.ExtrinsicSuccess`
 /// event, and failed when it has a single `System.ExtrinsicFailed` event. A
 /// failed extrinsic's events are taken back, so one that still carries events
-/// of the `MidnightSystem` pallet is contradictory and settles as
-/// [`SystemStatus::Unknown`], as do events with neither, both, or several of
+/// of the `MidnightSystem` (or `Midnight`) pallet is contradictory and settles
+/// as [`SystemStatus::Unknown`], as do events with neither, both, or several of
 /// the `System` events. Pass `Err(reason)` when the block's events are
 /// unavailable or unreadable to obtain [`SystemStatus::Unknown`] carrying
 /// `reason`.
@@ -261,6 +261,19 @@ pub fn settle_system(events: Result<&[&Event], &str>) -> SystemStatus {
         Err(why) => return SystemStatus::Unknown(why.to_string()),
     };
 
+    match went_through(events, &[MIDNIGHT_SYSTEM_PALLET, MIDNIGHT_PALLET]) {
+        Ok(true) => SystemStatus::Applied,
+        Ok(false) => SystemStatus::Failed,
+        Err(why) => SystemStatus::Unknown(why),
+    }
+}
+
+/// Whether the extrinsic whose events are `events` went through: `Ok(true)`
+/// for a single `System.ExtrinsicSuccess`, `Ok(false)` for a single
+/// `System.ExtrinsicFailed` with no event of the `taken_back` pallets (whose
+/// events a failed extrinsic takes back), and otherwise the reason the events
+/// do not say.
+fn went_through(events: &[&Event], taken_back: &[&str]) -> Result<bool, String> {
     let count = |name: &str| {
         events
             .iter()
@@ -269,19 +282,23 @@ pub fn settle_system(events: Result<&[&Event], &str>) -> SystemStatus {
     };
 
     match (count(EXTRINSIC_SUCCESS), count(EXTRINSIC_FAILED)) {
-        (1, 0) => SystemStatus::Applied,
-        (0, 1)
-            if events
-                .iter()
-                .any(|event| event.pallet == MIDNIGHT_SYSTEM_PALLET) =>
+        (1, 0) => Ok(true),
+        (0, 1) => match events
+            .iter()
+            .find(|event| taken_back.contains(&event.pallet.as_str()))
         {
-            SystemStatus::Unknown(format!(
-                "its extrinsic failed, yet has events of the {MIDNIGHT_SYSTEM_PALLET} pallet, \
-                 which a failed extrinsic takes back"
-            ))
-        }
-        (0, 1) => SystemStatus::Failed,
-        (success, failure) => SystemStatus::Unknown(format!(
+            Some(event) => Err(format!(
+                "its extrinsic failed, yet has events of the {} pallet, which a failed \
+                 extrinsic takes back",
+                event.pallet
+            )),
+            None => Ok(false),
+        },
+        (0, 0) => Err(format!(
+            "its extrinsic has neither a {SYSTEM_PALLET}.{EXTRINSIC_SUCCESS} nor a \
+             {SYSTEM_PALLET}.{EXTRINSIC_FAILED} event"
+        )),
+        (success, failure) => Err(format!(
             "its extrinsic has {success} {SYSTEM_PALLET}.{EXTRINSIC_SUCCESS} and {failure} \
              {SYSTEM_PALLET}.{EXTRINSIC_FAILED} events, where one of them is expected"
         )),
@@ -387,52 +404,38 @@ fn status(hash: Option<[u8; 32]>, events: &[&Event]) -> Status {
         }
     }
 
-    let count = |pallet: &str, name: &str| {
+    let count = |name: &str| {
         events
             .iter()
-            .filter(|event| is(event, pallet, name))
+            .filter(|event| is(event, MIDNIGHT_PALLET, name))
             .count()
     };
 
-    let success = count(SYSTEM_PALLET, EXTRINSIC_SUCCESS);
-    let failure = count(SYSTEM_PALLET, EXTRINSIC_FAILED);
-    let applied = count(MIDNIGHT_PALLET, TX_APPLIED);
-    let partly = count(MIDNIGHT_PALLET, TX_PARTIAL_SUCCESS);
-
-    match (success, failure) {
-        (0, 0) => Status::Unknown(format!(
-            "its extrinsic has neither a {SYSTEM_PALLET}.{EXTRINSIC_SUCCESS} nor a \
-             {SYSTEM_PALLET}.{EXTRINSIC_FAILED} event"
-        )),
-        (0, 1) if events.iter().any(|event| event.pallet == MIDNIGHT_PALLET) => {
-            Status::Unknown(format!(
-                "its extrinsic failed, yet has events of the {MIDNIGHT_PALLET} pallet, which a \
-                 failed extrinsic takes back"
-            ))
-        }
-        (0, 1) => Status::Failed,
-        (1, 0) => match (applied, partly) {
+    match went_through(events, &[MIDNIGHT_PALLET]) {
+        Err(why) => Status::Unknown(why),
+        Ok(false) => Status::Failed,
+        Ok(true) => match (count(TX_APPLIED), count(TX_PARTIAL_SUCCESS)) {
             (1, 0) => Status::Applied,
             (0, 1) => Status::PartlyApplied,
-            _ => Status::Unknown(format!(
+            (applied, partly) => Status::Unknown(format!(
                 "its extrinsic went through with {applied} {MIDNIGHT_PALLET}.{TX_APPLIED} and \
                  {partly} {MIDNIGHT_PALLET}.{TX_PARTIAL_SUCCESS} events, where one of them is \
                  expected"
             )),
         },
-        _ => Status::Unknown(format!(
-            "its extrinsic has {success} {SYSTEM_PALLET}.{EXTRINSIC_SUCCESS} and {failure} \
-             {SYSTEM_PALLET}.{EXTRINSIC_FAILED} events, where one of them is expected"
-        )),
     }
 }
+
+/// An unshielded coin, identified by the hash of the intent that created it
+/// and its output number in that intent.
+type Coin = ([u8; 32], u32);
 
 /// The coins listed under `field` (`"spent"` or `"created"`) in the
 /// `UnshieldedTokens` events of `events`, each identified by `(intent_hash,
 /// output_no)`, or `None` when an `UnshieldedTokens` event or one of its coins
 /// under `field` is unreadable: a coin that cannot be read might be any coin,
 /// so the list cannot show which coins are missing.
-fn unshielded_coins(events: &[&Event], field: &str) -> Option<BTreeSet<([u8; 32], u32)>> {
+fn unshielded_coins(events: &[&Event], field: &str) -> Option<BTreeSet<Coin>> {
     let mut coins = BTreeSet::new();
     for event in events
         .iter()
@@ -447,21 +450,15 @@ fn unshielded_coins(events: &[&Event], field: &str) -> Option<BTreeSet<([u8; 32]
     Some(coins)
 }
 
-fn lists_every_spent_coin(
-    tx: &Transaction,
-    spent: &BTreeSet<([u8; 32], u32)>,
-    took_effect: impl Fn(Part) -> bool,
-) -> bool {
-    tx.unshielded_inputs
-        .iter()
-        .filter(|input| took_effect(input.part))
-        .all(|input| spent.contains(&(input.intent_hash, input.output_no)))
-}
-
 fn applied_segments(tx: &Transaction, events: &[&Event]) -> Segments {
-    match unshielded_coins(events, SPENT) {
-        Some(spent) if lists_every_spent_coin(tx, &spent, |_| true) => Segments::All(true),
-        _ => Segments::Unknown,
+    let lists_every_spent_coin = |spent: BTreeSet<Coin>| {
+        tx.unshielded_inputs
+            .iter()
+            .all(|input| spent.contains(&(input.intent_hash, input.output_no)))
+    };
+    match unshielded_coins(events, SPENT).is_some_and(lists_every_spent_coin) {
+        true => Segments::All(true),
+        false => Segments::Unknown,
     }
 }
 
@@ -475,11 +472,38 @@ struct Listed {
     missing: bool,
 }
 
+/// For each coin `declared` (as `(segment, part, coin)`) by a fallible
+/// segment, its segment and whether `listed` lists it.
+///
+/// A listed coin that more than one part declares (the guaranteed part, or
+/// another fallible segment, of a merged transaction) is left out: the list
+/// does not say which of them spent or created it. An unlisted one stays in,
+/// since no part that declares it took effect.
+fn fallible_coins(declared: &[(u16, Part, Coin)], listed: &BTreeSet<Coin>) -> Vec<(u16, bool)> {
+    let mut parts: BTreeMap<Coin, BTreeSet<(bool, u16)>> = BTreeMap::new();
+    for (segment, part, coin) in declared {
+        parts
+            .entry(*coin)
+            .or_default()
+            .insert((*part == Part::Guaranteed, *segment));
+    }
+
+    declared
+        .iter()
+        .filter(|(_, part, _)| *part == Part::Fallible)
+        .filter_map(|(segment, _, coin)| {
+            let is_listed = listed.contains(coin);
+            let shared = parts.get(coin).is_some_and(|parts| parts.len() > 1);
+            (!(is_listed && shared)).then_some((*segment, is_listed))
+        })
+        .collect()
+}
+
 /// Which fallible segments of a partly applied transaction took effect.
 ///
 /// The node lists the unshielded coins of the guaranteed part and of every
 /// fallible segment that took effect, so, once the listed coins account for
-/// every guaranteed spend:
+/// every guaranteed input and output:
 ///
 /// - a segment all of whose declared unshielded coins are listed took effect;
 /// - a segment none of whose declared unshielded coins are listed, in events
@@ -491,8 +515,9 @@ struct Listed {
 ///   fallible segment: `TxPartialSuccess` says at least one fallible segment
 ///   failed, so the only one did.
 ///
-/// Events that show every fallible segment took effect contradict
-/// `TxPartialSuccess` and settle none.
+/// A listed coin that more than one part declares proves nothing (see
+/// [`fallible_coins`]). Events that show every fallible segment took effect
+/// contradict `TxPartialSuccess` and settle none.
 fn partly_applied_segments(tx: &Transaction, events: &[&Event]) -> Segments {
     let (Some(spent), Some(created)) = (
         unshielded_coins(events, SPENT),
@@ -501,29 +526,44 @@ fn partly_applied_segments(tx: &Transaction, events: &[&Event]) -> Segments {
         return Segments::Unknown;
     };
 
-    if !lists_every_spent_coin(tx, &spent, |part| part == Part::Guaranteed) {
+    let inputs: Vec<(u16, Part, Coin)> = tx
+        .unshielded_inputs
+        .iter()
+        .map(|input| {
+            (
+                input.segment,
+                input.part,
+                (input.intent_hash, input.output_no),
+            )
+        })
+        .collect();
+    let outputs: Vec<(u16, Part, Coin)> = tx
+        .unshielded_outputs
+        .iter()
+        .map(|output| {
+            (
+                output.segment,
+                output.part,
+                (output.intent_hash, output.output_no),
+            )
+        })
+        .collect();
+
+    let lists_guaranteed = |declared: &[(u16, Part, Coin)], listed: &BTreeSet<Coin>| {
+        declared
+            .iter()
+            .filter(|(_, part, _)| *part == Part::Guaranteed)
+            .all(|(_, _, coin)| listed.contains(coin))
+    };
+    if !lists_guaranteed(&inputs, &spent) || !lists_guaranteed(&outputs, &created) {
         return Segments::Unknown;
     }
 
-    let from_inputs = tx
-        .unshielded_inputs
-        .iter()
-        .filter(|input| input.part == Part::Fallible)
-        .map(|input| {
-            let coin = (input.intent_hash, input.output_no);
-            (input.segment, spent.contains(&coin))
-        });
-    let from_outputs = tx
-        .unshielded_outputs
-        .iter()
-        .filter(|output| output.part == Part::Fallible)
-        .map(|output| {
-            let coin = (output.intent_hash, output.output_no);
-            (output.segment, created.contains(&coin))
-        });
-
     let mut listed: BTreeMap<u16, Listed> = BTreeMap::new();
-    for (segment, is_listed) in from_inputs.chain(from_outputs) {
+    for (segment, is_listed) in fallible_coins(&inputs, &spent)
+        .into_iter()
+        .chain(fallible_coins(&outputs, &created))
+    {
         let seen = listed.entry(segment).or_default();
         seen.some |= is_listed;
         seen.missing |= !is_listed;
@@ -720,10 +760,15 @@ mod tests {
     }
 
     /// The `UnshieldedTokens` event of [`two_intents`] listing the inputs
-    /// spending `spent` and the outputs numbered `created`.
+    /// spending `spent`, and its guaranteed outputs with the fallible ones
+    /// numbered `created`.
     fn coins(spent: &[u32], created: &[u32]) -> Event {
         let spent: Vec<_> = spent.iter().map(|output| ([7; 32], *output)).collect();
-        let created: Vec<_> = created.iter().map(|output| ([8; 32], *output)).collect();
+        let created: Vec<_> = [0, 2]
+            .iter()
+            .chain(created)
+            .map(|output| ([8; 32], *output))
+            .collect();
         unshielded_tokens_with_created(&spent, &created)
     }
 
@@ -934,6 +979,8 @@ mod tests {
         let mut tx = two_intents();
         tx.unshielded_inputs
             .retain(|input| input.part == Part::Fallible);
+        tx.unshielded_outputs
+            .retain(|output| output.part == Part::Fallible);
         let events = [partial(), success()];
         let events: Vec<&Event> = events.iter().collect();
 
@@ -973,25 +1020,70 @@ mod tests {
             settle(Some(&tx), Ok(&events))
         };
 
-        for events in [
-            vec![spending(&[0]), partial(), success()],
-            vec![coins(&[0], &[]), partial(), success()],
-        ] {
-            let outcome = settle_with(&events);
-
-            assert_eq!(outcome.failed_segments(), vec![1], "{events:?}");
-            assert_eq!(marks(&outcome), "f tf tf tf ", "{events:?}");
-        }
+        let outcome = settle_with(&[coins(&[0], &[]), partial(), success()]);
+        assert_eq!(outcome.failed_segments(), vec![1]);
+        assert_eq!(marks(&outcome), "f tf tf tf ");
 
         let outcome = settle_with(&[coins(&[0, 1], &[1]), partial(), success()]);
         assert_eq!(outcome.unsettled_segments(), vec![1]);
 
-        let outcome = settle_with(&[partial(), success()]);
+        for (events, why) in [
+            (vec![partial(), success()], "no coin is listed"),
+            (
+                vec![spending(&[0]), partial(), success()],
+                "a guaranteed output is not listed",
+            ),
+        ] {
+            assert_eq!(settle_with(&events).unsettled_segments(), vec![1], "{why}");
+        }
+    }
+
+    #[test]
+    fn a_listed_coin_another_part_also_declares_proves_nothing() {
+        let mut tx = two_intents();
+        tx.unshielded_outputs
+            .retain(|output| (output.segment, output.part) != (2, Part::Fallible));
+        let settle_with = |tx: &Transaction, events: &[Event]| {
+            let events: Vec<&Event> = events.iter().collect();
+            settle(Some(tx), Ok(&events))
+        };
+
+        for (shared, events) in [
+            (0, vec![coins(&[0, 2], &[]), partial(), success()]),
+            (0, vec![coins(&[0, 1, 2], &[1]), partial(), success()]),
+            (1, vec![coins(&[0, 1, 2], &[1]), partial(), success()]),
+        ] {
+            tx.unshielded_inputs[3] = input(2, Part::Fallible, 7, shared);
+
+            let outcome = settle_with(&tx, &events);
+
+            assert_eq!(outcome.unsettled_segments(), vec![2], "{shared} {events:?}");
+        }
+
+        tx.unshielded_inputs[3] = input(2, Part::Fallible, 7, 1);
+        let outcome = settle_with(&tx, &[coins(&[0, 2], &[]), partial(), success()]);
         assert_eq!(
-            outcome.unsettled_segments(),
-            vec![1],
-            "a guaranteed spend is not listed"
+            outcome.failed_segments(),
+            vec![1, 2],
+            "an unlisted shared coin"
         );
+    }
+
+    #[test]
+    fn an_applied_transaction_with_an_unreadable_spent_coin_settles_no_fallible_item() {
+        let mut unreadable = spending(&[0, 1, 2, 3]);
+        let Some(Json::Object(details)) = unreadable.fields.get_mut("0") else {
+            unreachable!()
+        };
+        details["spent"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "intent_hash": "not hex", "output_no": 1 }));
+
+        let outcome = settled(&[unreadable, applied(), success()]);
+
+        assert_eq!(outcome.status, Status::Applied);
+        assert_eq!(marks(&outcome), ONLY_GUARANTEED);
     }
 
     #[test]
@@ -1167,6 +1259,17 @@ mod tests {
         assert_eq!(outcome.status, Status::PartlyApplied);
         assert_eq!(outcome.reported_hash, Some(HASH));
         assert_eq!(marks(&outcome), "    ");
+    }
+
+    #[test]
+    fn a_failed_system_extrinsic_with_midnight_events_is_unknown() {
+        let events = [partial(), failed()];
+        let events: Vec<&Event> = events.iter().collect();
+
+        match settle_system(Ok(&events)) {
+            SystemStatus::Unknown(why) => assert!(why.contains(MIDNIGHT_PALLET), "{why}"),
+            other => panic!("expected an unknown status, got {other:?}"),
+        }
     }
 
     fn struct_fields(types: &scale_info::PortableRegistry, id: u32) -> Vec<(Option<String>, u32)> {
