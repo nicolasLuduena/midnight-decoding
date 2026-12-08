@@ -6,9 +6,12 @@
 //! User-transaction decoders enforce `max_transaction_size`, `max_nodes`,
 //! `max_child_refs`, and Ledger 8's `max_written_out_nodes` (configurable via
 //! [`decode_transaction_with_limits`]). System-transaction decoders enforce
-//! only the byte size limit. The item, hashing, transcript, and logged-byte
-//! limits in [`crate::Limits`] apply only to Read; walking the returned
-//! upstream types is the caller's responsibility.
+//! `max_transaction_size` and, before upstream deserialization, `max_items`
+//! on each list-length prefix (configurable via
+//! [`decode_system_transaction_with_limits`]). The hashing, transcript, and
+//! logged-byte limits in [`crate::Limits`], and the item limit for user
+//! transactions, apply only to Read; walking the returned upstream types is
+//! the caller's responsibility.
 //!
 //! # Examples
 //!
@@ -59,6 +62,7 @@ pub type SystemTransaction = midnight_ledger_v8::structure::SystemTransaction;
 mod shared;
 
 pub use shared::{
-    decode_system_transaction, decode_system_transaction_with_max_size, decode_transaction,
-    decode_transaction_with_limits, decode_transaction_with_max_size,
+    decode_system_transaction, decode_system_transaction_with_limits,
+    decode_system_transaction_with_max_size, decode_transaction, decode_transaction_with_limits,
+    decode_transaction_with_max_size,
 };
