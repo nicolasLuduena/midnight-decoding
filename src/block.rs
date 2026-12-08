@@ -304,9 +304,11 @@ pub fn read_block_with_limits(
         let index = u32::try_from(position).map_err(|_| {
             DecodeError::Malformed("a block has more than u32::MAX extrinsics".into())
         })?;
-        let decoded = metadata.extrinsic(&raw_extrinsic).map_err(|error| {
-            DecodeError::Malformed(format!("cannot read extrinsic {index}: {error}"))
-        })?;
+        let decoded = metadata
+            .extrinsic_in_block(&raw_extrinsic)
+            .map_err(|error| {
+                DecodeError::Malformed(format!("cannot read extrinsic {index}: {error}"))
+            })?;
 
         if timestamp.is_none() && decoded.call.is(TIMESTAMP_PALLET, TIMESTAMP_CALL) {
             timestamp = decoded

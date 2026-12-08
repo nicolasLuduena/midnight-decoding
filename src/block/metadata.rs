@@ -6,7 +6,7 @@
 //! of the runtime that built the block: it lists every type, and so says how
 //! to read the call an extrinsic makes, and the events the runtime recorded.
 
-use frame_metadata::{RuntimeMetadata, RuntimeMetadataPrefixed};
+use frame_metadata::{META_RESERVED, RuntimeMetadata, RuntimeMetadataPrefixed};
 use parity_scale_codec::{Compact, Decode};
 use scale_info::{PortableRegistry, TypeDef, TypeDefPrimitive, form::PortableForm};
 use scale_value::{Composite, Primitive, Value, ValueDef};
@@ -291,6 +291,29 @@ impl Metadata {
     pub fn decode_with_max_size(bytes: &[u8], max_size: usize) -> Result<Self, DecodeError> {
         super::check_size(bytes, max_size)?;
 
+        // Refuse what is not metadata of a supported version before
+        // `frame-metadata` decodes, and allocates for, any of it.
+        if bytes.get(..4) != Some(&META_RESERVED.to_le_bytes()[..]) {
+            return Err(DecodeError::Malformed(
+                "the runtime metadata does not start with the `meta` magic".into(),
+            ));
+        }
+
+        match bytes.get(4) {
+            Some(14 | 15) => {}
+            Some(version) => {
+                return Err(DecodeError::Malformed(format!(
+                    "the runtime metadata is version {version}; only versions 14 and 15 are \
+                     supported"
+                )));
+            }
+            None => {
+                return Err(DecodeError::Malformed(
+                    "the runtime metadata ends before its version".into(),
+                ));
+            }
+        }
+
         let mut input = bytes;
         let prefixed = contain_panic("the runtime metadata decoder", || {
             RuntimeMetadataPrefixed::decode(&mut input)
@@ -377,7 +400,18 @@ impl Metadata {
     /// - a struct with named fields is an object, one with a single unnamed
     ///   field is that field, one with several is a list;
     /// - lists, arrays and tuples are lists.
+    ///
+    /// Fails with [`DecodeError::TooLarge`] before decoding anything when
+    /// `bytes` is longer than [`super::DEFAULT_MAX_BLOCK_SIZE`]: no extrinsic
+    /// is longer than the block that holds it.
     pub fn extrinsic(&self, bytes: &[u8]) -> Result<Extrinsic, DecodeError> {
+        super::check_size(bytes, super::DEFAULT_MAX_BLOCK_SIZE)?;
+        self.extrinsic_in_block(bytes)
+    }
+
+    /// Like [`Metadata::extrinsic`], for an extrinsic of a block whose size
+    /// was already checked, perhaps against a limit above the default.
+    pub(super) fn extrinsic_in_block(&self, bytes: &[u8]) -> Result<Extrinsic, DecodeError> {
         let mut input = bytes;
 
         let length = Compact::<u32>::decode(&mut input)
@@ -1400,5 +1434,65 @@ mod panic_containment_tests {
         );
 
         assert_eq!(contain_panic("the decoder", || Ok(5)), Ok(5));
+    }
+}
+
+#[cfg(test)]
+mod hardening_tests {
+    use super::tests::preprod_metadata;
+    use super::*;
+
+    fn preprod_metadata_bytes() -> Vec<u8> {
+        let hex_str = include_str!("../../tests/fixtures/preprod_metadata.hex");
+        hex::decode(hex_str.trim().trim_start_matches("0x")).unwrap()
+    }
+
+    #[test]
+    fn metadata_without_the_meta_magic_is_malformed() {
+        let mut bytes = preprod_metadata_bytes();
+        bytes[..4].copy_from_slice(b"XXXX");
+
+        let error = Metadata::decode(&bytes).unwrap_err();
+
+        assert!(
+            matches!(&error, DecodeError::Malformed(why) if why.contains("magic")),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn metadata_of_an_unsupported_version_is_refused_before_it_is_decoded() {
+        for version in [13_u8, 16, 255] {
+            // The bytes after the version are not metadata of any version: a
+            // decoder that read them would fail with a different error.
+            let mut bytes = b"meta".to_vec();
+            bytes.push(version);
+            bytes.extend([0xff; 32]);
+
+            let error = Metadata::decode(&bytes).unwrap_err();
+
+            assert_eq!(
+                error,
+                DecodeError::Malformed(format!(
+                    "the runtime metadata is version {version}; only versions 14 and 15 are \
+                     supported"
+                )),
+            );
+        }
+    }
+
+    #[test]
+    fn an_extrinsic_longer_than_the_default_block_size_is_too_large() {
+        let bytes = vec![0_u8; crate::block::DEFAULT_MAX_BLOCK_SIZE + 1];
+
+        let error = preprod_metadata().extrinsic(&bytes).unwrap_err();
+
+        assert_eq!(
+            error,
+            DecodeError::TooLarge {
+                size: crate::block::DEFAULT_MAX_BLOCK_SIZE + 1,
+                limit: crate::block::DEFAULT_MAX_BLOCK_SIZE,
+            }
+        );
     }
 }
