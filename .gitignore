@@ -5,3 +5,4 @@ fuzz/target/
 fuzz/corpus/
 fuzz/artifacts/
 mutants.out*/
+.agents/verification.local.md
