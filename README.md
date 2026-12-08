@@ -260,6 +260,8 @@ Dispatch matches the full serialization tag between `midnight:` and the closing 
 
 Every upstream crate that defines a serialized ledger type is pinned to an exact version.
 
+The Ledger 8 and Ledger 9 pins are the versions in the `Cargo.lock` of [`midnight-node` tag `node-2.1.101`](https://github.com/midnightntwrk/midnight-node/releases/tag/node-2.1.101) (commit `86774edf8cc7`). According to Midnight's support matrix, that is the node release Mainnet and Preprod run. `midnight-ledger-v9` 1.0.2 serializes the same bytes as 1.0.1: its changes are in client-side transaction construction. It is not used because only the `node-2.1.200` pre-releases build it, and it would move `midnight-storage` and `midnight-transient-crypto` to 3.1.0, away from the node's versions. See [the pin audit](docs/audits/ledger-v9-pin.md).
+
 #### Shared crates (used by both `ledger-8` and `ledger-9`)
 
 | Crate | Version |
