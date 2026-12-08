@@ -389,8 +389,9 @@ mod typed_v8 {
         ) {
             let fixtures = &*V8_SYS_BYTES;
             let mutated = apply_mutation(&fixtures[fixture_idx % fixtures.len()], &mutation);
-            let max_size = tight_system_limits().max_transaction_size;
-            if let Err(err) = v8::decode_system_transaction_with_max_size(&mutated, max_size) {
+            if let Err(err) =
+                v8::decode_system_transaction_with_limits(&mutated, tight_system_limits())
+            {
                 assert_no_tool_name(&err);
             }
         }
@@ -400,8 +401,9 @@ mod typed_v8 {
             payload in arbitrary_payload_strategy(),
         ) {
             let bytes = with_prefix(V8_SYS_PREFIX, &payload);
-            let max_size = tight_system_limits().max_transaction_size;
-            if let Err(err) = v8::decode_system_transaction_with_max_size(&bytes, max_size) {
+            if let Err(err) =
+                v8::decode_system_transaction_with_limits(&bytes, tight_system_limits())
+            {
                 assert_no_tool_name(&err);
             }
         }
@@ -486,9 +488,7 @@ mod typed_v9 {
             if let Err(err) = read_system_transaction_with_limits(&mutated, limits) {
                 assert_no_tool_name(&err);
             }
-            if let Err(err) =
-                v9::decode_system_transaction_with_max_size(&mutated, limits.max_transaction_size)
-            {
+            if let Err(err) = v9::decode_system_transaction_with_limits(&mutated, limits) {
                 assert_no_tool_name(&err);
             }
         }
@@ -498,8 +498,9 @@ mod typed_v9 {
             payload in arbitrary_payload_strategy(),
         ) {
             let bytes = with_prefix(V9_SYS_PREFIX, &payload);
-            let max_size = tight_system_limits().max_transaction_size;
-            if let Err(err) = v9::decode_system_transaction_with_max_size(&bytes, max_size) {
+            if let Err(err) =
+                v9::decode_system_transaction_with_limits(&bytes, tight_system_limits())
+            {
                 assert_no_tool_name(&err);
             }
         }
