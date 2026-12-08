@@ -12,6 +12,8 @@ Only a test-author commit (`test(<id>): freeze acceptance tests` or `test(<id>):
 - `src/version_symmetry.rs`
 - `tests/hostile_bounds.rs`
 - `crates/midnight-node/tests/hardening.rs`
+- `crates/midnight-node/tests/scripted_node.rs`
+- `crates/midnight-node/tests/ergonomics.rs`
 
 ## Threat model and adversarial checks
 

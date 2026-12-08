@@ -259,6 +259,7 @@ fn fast_config(url: &str, network: Network, start: Start) -> FollowerConfig {
         initial_delay: Duration::from_millis(10),
         max_delay: Duration::from_millis(50),
         max_retries: Some(3),
+        ..RetryPolicy::default()
     };
     cfg.timeouts = Timeouts {
         connect: Duration::from_secs(5),

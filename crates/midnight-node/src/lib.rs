@@ -8,11 +8,17 @@
 //!   network by its genesis block hash.
 //! - [`Client`] speaks JSON-RPC over `ws://` or `wss://` to fetch blocks,
 //!   headers, runtime metadata, and runtime events, and to subscribe to new or
-//!   finalized heads.
+//!   finalized heads. It can send extra HTTP headers (such as
+//!   `Authorization`) in the WebSocket handshake.
 //! - [`Trail`] and [`Rejoin`] track recent blocks and locate fork points.
 //! - [`Follower`] combines all of the above to stream blocks in order from the
 //!   tip, a height, or a saved cursor, with fork resets (or finalized-only
-//!   mode) and automatic reconnect with exponential backoff.
+//!   mode) and automatic reconnect with jittered exponential backoff. Call
+//!   [`Follower::next`] in a loop or turn it into a stream with
+//!   [`Follower::into_stream`]. Each [`FollowedBlock`] decodes itself and its
+//!   runtime events with [`FollowedBlock::decode_block`] and
+//!   [`FollowedBlock::decode_events`], parsing its runtime's metadata at most
+//!   once per cached runtime version.
 
 #![warn(missing_docs)]
 #![cfg_attr(

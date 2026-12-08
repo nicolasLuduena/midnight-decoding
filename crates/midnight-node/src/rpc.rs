@@ -13,6 +13,9 @@ use midnight_decoding::block::{Block, Hash, Header, hex_hash, json_hash};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::handshake::client::Request;
+use tokio_tungstenite::tungstenite::http::{HeaderName, HeaderValue};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
@@ -145,6 +148,50 @@ fn lost(reason: impl std::fmt::Display) -> Error {
     Error::Connection(reason.to_string())
 }
 
+/// Handshake headers the WebSocket client sets itself, and headers that would
+/// give the bodiless upgrade request a body. A caller may not set these.
+const RESERVED_HEADERS: [&str; 7] = [
+    "connection",
+    "upgrade",
+    "sec-websocket-key",
+    "sec-websocket-version",
+    "sec-websocket-extensions",
+    "content-length",
+    "transfer-encoding",
+];
+
+/// Builds the WebSocket handshake request for `url` with `headers` added.
+///
+/// A `Host` header replaces the one taken from `url`; other headers are added
+/// alongside any of the same name.
+fn handshake_request(url: &str, headers: &[(String, String)]) -> Result<Request, Error> {
+    let mut request = url.into_client_request().map_err(lost)?;
+
+    for (name, value) in headers {
+        let header = HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| lost(format!("invalid HTTP header name {name:?}")))?;
+        if RESERVED_HEADERS.contains(&header.as_str()) {
+            return Err(lost(format!(
+                "the HTTP header {name:?} is set by the WebSocket handshake and cannot be \
+                 overridden"
+            )));
+        }
+
+        // The value often holds a credential, so it is left out of the error.
+        let value = HeaderValue::from_str(value)
+            .map_err(|_| lost(format!("invalid value for HTTP header {name:?}")))?;
+
+        let added = if header == tokio_tungstenite::tungstenite::http::header::HOST {
+            request.headers_mut().try_insert(header, value).map(drop)
+        } else {
+            request.headers_mut().try_append(header, value).map(drop)
+        };
+        added.map_err(|_| lost("too many HTTP headers"))?;
+    }
+
+    Ok(request)
+}
+
 impl Client {
     /// Connects to a Midnight node at a `ws://` or `wss://` URL using default
     /// [`Timeouts`].
@@ -165,10 +212,28 @@ impl Client {
         timeouts: Timeouts,
         limits: WebSocketLimits,
     ) -> Result<Self, Error> {
+        Self::connect_with_headers(url, timeouts, limits, &[]).await
+    }
+
+    /// Connects to a Midnight node at a `ws://` or `wss://` URL with custom
+    /// [`Timeouts`] and [`WebSocketLimits`], sending `headers` as extra HTTP
+    /// headers in the WebSocket handshake (for example
+    /// `("Authorization", "Bearer ...")` for a hosted RPC endpoint).
+    ///
+    /// A header name or value that is not valid in HTTP (such as one holding
+    /// a line break) fails with [`Error::Connection`] before anything is sent.
+    /// The error names the header but never repeats its value.
+    pub async fn connect_with_headers(
+        url: &str,
+        timeouts: Timeouts,
+        limits: WebSocketLimits,
+        headers: &[(String, String)],
+    ) -> Result<Self, Error> {
         ensure_tls_provider();
 
+        let request = handshake_request(url, headers)?;
         let connecting =
-            tokio_tungstenite::connect_async_with_config(url, Some(limits.config()), false);
+            tokio_tungstenite::connect_async_with_config(request, Some(limits.config()), false);
         let (socket, _) = tokio::time::timeout(timeouts.connect, connecting)
             .await
             .map_err(|_| lost(format!("timed out connecting to {url}")))?
@@ -363,7 +428,7 @@ impl Client {
             ))
         })?;
 
-        hex::decode(text.trim_start_matches("0x"))
+        hex::decode(text.strip_prefix("0x").unwrap_or(text))
             .map_err(|error| Error::Shape(format!("the metadata is not hex: {error}")))
     }
 
@@ -382,12 +447,14 @@ impl Client {
 
         match answer {
             Value::Null => Ok(vec![0x00]),
-            Value::String(text) => hex::decode(text.trim_start_matches("0x")).map_err(|error| {
-                Error::Shape(format!(
-                    "the runtime events of block {} are not hex: {error}",
-                    hex::encode(hash)
-                ))
-            }),
+            Value::String(text) => {
+                hex::decode(text.strip_prefix("0x").unwrap_or(&text)).map_err(|error| {
+                    Error::Shape(format!(
+                        "the runtime events of block {} are not hex: {error}",
+                        hex::encode(hash)
+                    ))
+                })
+            }
             other => Err(Error::Shape(format!(
                 "the node gave no runtime events for block {}: {other}",
                 hex::encode(hash)
@@ -522,5 +589,88 @@ impl Client {
                 Message::Binary(_) | Message::Pong(_) | Message::Frame(_) => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const URL: &str = "ws://127.0.0.1:9944";
+
+    fn headers(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn a_rejected_header_value_is_never_repeated_in_the_error() {
+        let error = handshake_request(
+            URL,
+            &headers(&[("Authorization", "Bearer secret-token\r\nX-Evil: 1")]),
+        )
+        .unwrap_err();
+
+        let shown = error.to_string();
+        assert!(shown.contains("Authorization"), "{shown}");
+        assert!(!shown.contains("secret-token"), "{shown}");
+    }
+
+    #[test]
+    fn handshake_and_body_framing_headers_are_refused() {
+        for name in [
+            "Connection",
+            "Upgrade",
+            "Sec-WebSocket-Key",
+            "sec-websocket-version",
+            "Sec-WebSocket-Extensions",
+            "Content-Length",
+            "Transfer-Encoding",
+        ] {
+            let result = handshake_request(URL, &headers(&[(name, "1")]));
+            assert!(
+                matches!(result, Err(Error::Connection(_))),
+                "{name} was accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn a_host_header_replaces_the_host_of_the_url() {
+        let request = handshake_request(URL, &headers(&[("Host", "rpc.example.org")])).unwrap();
+
+        let hosts: Vec<_> = request.headers().get_all("host").iter().collect();
+        assert_eq!(hosts, ["rpc.example.org"]);
+    }
+
+    #[test]
+    fn repeated_headers_are_all_sent() {
+        let request = handshake_request(
+            URL,
+            &headers(&[
+                ("X-Tag", "one"),
+                ("X-Tag", "two"),
+                ("Authorization", "Bearer t"),
+            ]),
+        )
+        .unwrap();
+
+        let tags: Vec<_> = request.headers().get_all("x-tag").iter().collect();
+        assert_eq!(tags, ["one", "two"]);
+        assert_eq!(request.headers()["authorization"], "Bearer t");
+    }
+
+    #[test]
+    fn a_huge_header_list_fails_instead_of_panicking() {
+        let many: Vec<(String, String)> = (0..40_000)
+            .map(|i| (format!("x-h{i}"), "v".to_owned()))
+            .collect();
+
+        assert!(matches!(
+            handshake_request(URL, &many),
+            Err(Error::Connection(_))
+        ));
     }
 }
