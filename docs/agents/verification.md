@@ -11,6 +11,10 @@ Only a test-author commit (`test(<id>): freeze acceptance tests` or `test(<id>):
 - `tests/manifest_pins.rs`
 - `src/version_symmetry.rs`
 - `tests/hostile_bounds.rs`
+- `tests/typed_system/limits_shared.rs`
+- `tests/typed_system/shared.rs`
+- `tests/typed_system/v8.rs`
+- `tests/typed_system/v9.rs`
 
 ## Threat model and adversarial checks
 
