@@ -32,7 +32,7 @@ Where 1.0.2 appears:
 
 - `node-2.1.200-rc.1` and `node-2.1.200-rc.2` are pre-releases. Their notes say "not a production release". They build `midnight-ledger-v9` 1.0.2 from the git tag `crate-ledger-9.1.0.2-rc.0` (`bfd7adf`), together with `midnight-storage` 3.1.0 and `midnight-transient-crypto` 3.1.0.
 - `node-3.0.0-alpha.1` (Ledger 10 work) goes back to `midnight-ledger-v9` 1.0.1 from crates.io.
-- On the client side, the support matrix asks for `@midnightntwrk/ledger-v9` 1.0.2 or later. That fixes transaction-building bugs (gas budget, `OutsideTimeToDismiss`, contract-state load). Those bugs are in construction code, which this crate does not use (see below).
+- On the client side, the support matrix asks for `@midnightntwrk/ledger-v9` 1.0.2 or later, which fixes three client bugs. Two of them, the gas budget and `OutsideTimeToDismiss`, are in transaction construction, which this crate does not use. The third, contract state that fails to load after a map write, is fixed by the opt-in `midnight-storage` 3.1.0 flag described below. The client's WASM wrapper sets that flag; neither `midnight-ledger-v9` nor the node does (see below).
 
 ## What changed between 1.0.1 and 1.0.2
 
@@ -46,7 +46,7 @@ The published crates were compared file by file (`midnight-ledger-v9` 1.0.1 at u
 
 `midnight-storage` 3.0.0 → 3.1.0:
 
-- Only `src/merkle_patricia_trie.rs` changes. It adds `ALLOW_SHORT_EXTENSION_CHAINS`, a scoped thread-local. While a caller sets it, deserialization accepts a trie shape that strict validation rejects. Upstream marks it client-side only: "NEVER set this in a node". When it is not set, deserialization and the byte format do not change.
+- Only `src/merkle_patricia_trie.rs` changes, plus a new `scoped-tls` dependency to support it. The change adds `ALLOW_SHORT_EXTENSION_CHAINS`, a scoped thread-local. While a caller sets it, deserialization accepts a trie shape that strict validation rejects. Earlier `Node::insert` calls wrote that shape into chain state, which is why clients could not load some contract state after a map write. Upstream marks the flag client-side only: "NEVER set this in a node, or in any code that validates data for consensus". When it is not set, deserialization and the byte format do not change. This crate decodes transactions the way the node validates them, so it keeps the node's strict check.
 
 `midnight-transient-crypto` 3.0.1 → 3.1.0:
 
