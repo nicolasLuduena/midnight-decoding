@@ -241,8 +241,12 @@ pub enum Error {
     #[error("the transaction could not be read right now: {0}")]
     Unavailable(String),
 
-    /// The 32 bytes supplied to construct a viewing key are not a valid
-    /// encryption secret key.
+    /// A viewing key could not be built: the 32 bytes are not a valid
+    /// encryption secret key, the string given to `ViewingKey::from_hex` is
+    /// not exactly 64 hexadecimal digits after an optional `0x`, or the
+    /// string given to `ViewingKey::from_bech32m` (`bech32` feature) is not a
+    /// valid viewing key for the requested network. The error never echoes
+    /// the input.
     #[error("the viewing key bytes are not a valid encryption secret key")]
     InvalidViewingKey,
 

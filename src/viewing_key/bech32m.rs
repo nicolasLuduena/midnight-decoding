@@ -26,7 +26,7 @@ const MAX_PAYLOAD: usize = 33;
 /// The string is secret: it is wiped from memory when dropped, and its
 /// [`fmt::Debug`] output does not reveal it. Read it with
 /// [`EncodedViewingKey::as_str`] (or through [`Deref`] to `str`).
-pub struct EncodedViewingKey(String);
+pub struct EncodedViewingKey(Zeroizing<String>);
 
 impl EncodedViewingKey {
     /// Returns the Bech32m string.
@@ -46,12 +46,6 @@ impl Deref for EncodedViewingKey {
 impl AsRef<str> for EncodedViewingKey {
     fn as_ref(&self) -> &str {
         &self.0
-    }
-}
-
-impl Drop for EncodedViewingKey {
-    fn drop(&mut self) {
-        self.0.zeroize();
     }
 }
 
@@ -91,7 +85,7 @@ impl ViewingKey {
         let mut payload = Zeroizing::new([0u8; MAX_PAYLOAD]);
         let len = compact_encode(&self.bytes, &mut payload);
         let data = payload.get(..len).ok_or(Error::InvalidViewingKey)?;
-        address::encode(hrp, data).map(EncodedViewingKey)
+        address::encode(hrp, data).map(|encoded| EncodedViewingKey(Zeroizing::new(encoded)))
     }
 
     /// Decodes a viewing key from a Midnight Bech32m string for `network`
@@ -148,7 +142,7 @@ fn compact_encode(scalar: &[u8; 32], out: &mut [u8; MAX_PAYLOAD]) -> usize {
         low.iter_mut()
             .zip(scalar)
             .for_each(|(dst, src)| *dst = *src);
-        let mut value = Zeroizing::new(u32::from_le_bytes(low));
+        let value = Zeroizing::new(u32::from_le_bytes(low));
         low.zeroize();
         if *value < 1 << 6 {
             return write_prefix(out, &[(*value << 2) as u8]);
@@ -159,7 +153,6 @@ fn compact_encode(scalar: &[u8; 32], out: &mut [u8; MAX_PAYLOAD]) -> usize {
         if *value < 1 << 30 {
             return write_prefix(out, &((*value << 2) | 0b10).to_le_bytes());
         }
-        value.zeroize();
     }
     // Big-integer mode: a header carrying `occupied - 4`, then the occupied
     // bytes. Here `4 <= occupied <= 32`.
@@ -294,7 +287,7 @@ mod tests {
 
     #[test]
     fn encoded_viewing_key_debug_is_redacted() {
-        let encoded = EncodedViewingKey("mn_shield-esk1secret".to_owned());
+        let encoded = EncodedViewingKey(Zeroizing::new("mn_shield-esk1secret".to_owned()));
         assert_eq!(format!("{encoded:?}"), "EncodedViewingKey(<redacted>)");
         assert_eq!(encoded.as_str(), "mn_shield-esk1secret");
     }

@@ -263,8 +263,9 @@ fn validate_network_id(id: &str) -> Result<(), Error> {
 pub(crate) fn hrp(kind: &str, network: &Network) -> Result<Hrp, Error> {
     let text = match network {
         Network::Mainnet => format!("{PREFIX}_{kind}"),
-        Network::Preprod | Network::Preview | Network::Custom(_) => {
-            let id = network.as_str().unwrap_or_default();
+        Network::Preprod => format!("{PREFIX}_{kind}_preprod"),
+        Network::Preview => format!("{PREFIX}_{kind}_preview"),
+        Network::Custom(id) => {
             // Refuse an identifier that cannot fit a human-readable part
             // before scanning or copying it.
             if id.len() > MAX_HRP_LENGTH {
