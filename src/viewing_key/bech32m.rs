@@ -290,5 +290,7 @@ mod tests {
         let encoded = EncodedViewingKey(Zeroizing::new("mn_shield-esk1secret".to_owned()));
         assert_eq!(format!("{encoded:?}"), "EncodedViewingKey(<redacted>)");
         assert_eq!(encoded.as_str(), "mn_shield-esk1secret");
+        assert_eq!(AsRef::<str>::as_ref(&encoded), "mn_shield-esk1secret");
+        assert_eq!(&*encoded, "mn_shield-esk1secret");
     }
 }

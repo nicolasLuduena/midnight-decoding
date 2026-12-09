@@ -266,9 +266,10 @@ pub(crate) fn hrp(kind: &str, network: &Network) -> Result<Hrp, Error> {
         Network::Preprod => format!("{PREFIX}_{kind}_preprod"),
         Network::Preview => format!("{PREFIX}_{kind}_preview"),
         Network::Custom(id) => {
-            // Refuse an identifier that cannot fit a human-readable part
-            // before scanning or copying it.
-            if id.len() > MAX_HRP_LENGTH {
+            // Refuse an identifier that cannot fit the human-readable part
+            // `mn_<kind>_<id>` before scanning or copying it.
+            let max_id_length = MAX_HRP_LENGTH.saturating_sub(PREFIX.len() + kind.len() + 2);
+            if id.len() > max_id_length {
                 return Err(invalid(
                     "the network identifier is too long for a Bech32m human-readable part",
                 ));
@@ -277,9 +278,7 @@ pub(crate) fn hrp(kind: &str, network: &Network) -> Result<Hrp, Error> {
             format!("{PREFIX}_{kind}_{id}")
         }
     };
-    Hrp::parse(&text).map_err(|_| {
-        invalid("the network identifier is too long for a Bech32m human-readable part")
-    })
+    Hrp::parse(&text).map_err(|_| invalid("not a valid Bech32m human-readable part"))
 }
 
 /// Encodes `data` as lowercase Bech32m under `hrp`, streaming characters
@@ -366,6 +365,37 @@ mod tests {
             .to_bech32m(&network)
             .unwrap_err();
         assert!(matches!(err, Error::InvalidBech32(_)));
+    }
+
+    #[test]
+    fn custom_network_length_is_bounded_exactly_by_the_hrp_limit() {
+        let too_long = Error::InvalidBech32(
+            "the network identifier is too long for a Bech32m human-readable part".into(),
+        );
+        for kind in [UNSHIELDED_ADDRESS_TYPE, SHIELDED_ADDRESS_TYPE] {
+            // `mn_` + kind + `_` + id fills the 83-character limit exactly.
+            let max = MAX_HRP_LENGTH - "mn_".len() - kind.len() - "_".len();
+            let fits = Network::Custom("a".repeat(max));
+            let hrp = hrp(kind, &fits).unwrap();
+            assert_eq!(hrp.as_str().len(), MAX_HRP_LENGTH);
+
+            let over = Network::Custom("a".repeat(max + 1));
+            assert_eq!(super::hrp(kind, &over).unwrap_err(), too_long);
+        }
+    }
+
+    #[test]
+    fn input_of_exactly_the_code_length_reaches_the_parser() {
+        let length_error =
+            Error::InvalidBech32("the string is longer than any Bech32m string".into());
+        let exact = format!(
+            "mn_addr1{}",
+            "q".repeat(Bech32m::CODE_LENGTH - "mn_addr1".len())
+        );
+        assert_eq!(exact.len(), Bech32m::CODE_LENGTH);
+        let err = UnshieldedAddress::from_bech32m(&exact, &Network::Mainnet).unwrap_err();
+        assert!(matches!(err, Error::InvalidBech32(_)));
+        assert_ne!(err, length_error);
     }
 
     #[test]
