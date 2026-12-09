@@ -25,6 +25,9 @@ Only a test-author commit (`test(<id>): freeze acceptance tests` or `test(<id>):
 - `tests/json_block_strictness.rs`
 - `crates/midnight-node/tests/rpc_strictness.rs`
 - `tests/node_pin_parity.rs`
+- `tests/outcome_segments.rs`
+- `tests/settle_system.rs`
+- `tests/timestamp_signed.rs`
 
 ## Threat model and adversarial checks
 
