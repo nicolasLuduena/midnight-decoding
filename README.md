@@ -10,7 +10,7 @@ Transaction bytes often come from untrusted peers. Because Midnight's format sto
 
 Dependencies stay opt-in. `inspect` builds with `--no-default-features` and pulls in zero upstream ledger crates. Single-version builds compile only the ledger version a network uses. SCALE block and runtime-event decoding sit behind the `block` feature, and async WebSocket RPC lives in the companion `midnight-node` crate.
 
-Differential tests compare real network fixtures field by field against upstream typed decoders, and property tests (`proptest`) mutate those fixtures on every run. Hostile-input tests wrap the global allocator to assert heap and wall-time ceilings on forged list lengths and DAG-amplification payloads. Manifest and compile-time tests check exact `=x.y.z` upstream pins and cross-version file symmetry. An extended verification suite adds `cargo-hack` feature-powerset runs, `cargo-public-api` snapshots, `cargo-mutants` mutation tests, and `libFuzzer` targets seeded from real transactions.
+Differential tests compare real network fixtures field by field against upstream typed decoders, and property tests (`proptest`) mutate those fixtures on every run. Hostile-input tests wrap the global allocator to assert heap and wall-time ceilings on forged list lengths, DAG-amplification payloads, and oversized or forged-length blocks, runtime metadata, and runtime events. Manifest and compile-time tests check exact `=x.y.z` upstream pins and cross-version file symmetry. CI checks `Cargo.lock` against the RustSec advisory database and fails on any drift from the `cargo-public-api` snapshot. An extended verification suite adds `cargo-hack` feature-powerset runs, `cargo-mutants` mutation tests, and `libFuzzer` targets for transactions, typed decoding, blocks, runtime metadata, runtime events, and transaction outcomes, seeded from real network fixtures.
 
 ## Features
 
@@ -259,6 +259,8 @@ Dispatch matches the full serialization tag between `midnight:` and the closing 
 ### Pinned upstream versions
 
 Every upstream crate that defines a serialized ledger type is pinned to an exact version.
+
+The Ledger 8 and Ledger 9 pins are the versions in the `Cargo.lock` of [`midnight-node` tag `node-2.1.101`](https://github.com/midnightntwrk/midnight-node/releases/tag/node-2.1.101) (commit `86774edf8cc7`). According to Midnight's support matrix, that is the node release Mainnet and Preprod run. `midnight-ledger-v9` 1.0.2 serializes the same bytes as 1.0.1: its changes are in client-side transaction construction. It is not used because only the `node-2.1.200` pre-releases build it, and it would move `midnight-storage` and `midnight-transient-crypto` to 3.1.0, away from the node's versions. See [the pin audit](docs/audits/ledger-v9-pin.md).
 
 #### Shared crates (used by both `ledger-8` and `ledger-9`)
 
