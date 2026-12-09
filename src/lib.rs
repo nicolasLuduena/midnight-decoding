@@ -30,6 +30,9 @@
 //!   feature is enabled) finds the shielded outputs and transients of a read
 //!   [`Transaction`] that a 32-byte viewing key can decrypt, recovering each
 //!   coin's value, token type, and nonce across supported ledger versions.
+//! - The opt-in `serde` feature derives `serde::Serialize` and
+//!   `serde::Deserialize` on the version-neutral models (never on
+//!   `ViewingKey`).
 
 #![warn(missing_docs)]
 #![cfg_attr(
@@ -90,6 +93,7 @@ pub use viewing_key::{DecryptedCoin, ShieldedCoinKind, ViewingKey};
 
 /// A Midnight ledger version known to this crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum LedgerVersion {
     /// Midnight Ledger 8.
@@ -122,6 +126,7 @@ impl fmt::Display for LedgerVersion {
 
 /// What kind of Midnight object a serialization tag identifies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum PayloadKind {
     /// A user transaction written by the given ledger version.
     Transaction(LedgerVersion),
@@ -135,6 +140,7 @@ pub enum PayloadKind {
 /// What [`inspect`] learned from serialized Midnight bytes without decoding
 /// their body.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Inspection {
     /// The full serialization tag at the front of the bytes, without the
     /// leading `midnight:` and trailing `:`, such as

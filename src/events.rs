@@ -19,6 +19,7 @@ use crate::Part;
 ///
 /// More variants may be added in later versions.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum ContractEvents {
     /// Typed events read from a Ledger 9 (or newer) transaction, ordered as
@@ -57,6 +58,7 @@ impl ContractEvents {
 /// transaction can fail or apply only in part, and events from a failed part
 /// do not take effect.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ContractEvent {
     /// Index into [`crate::Transaction::contract_actions`] of the call that
     /// logged this event.
@@ -102,6 +104,7 @@ impl ContractEvent {
 ///
 /// More variants may be added in later versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum EventType {
     /// A shielded token spend event.

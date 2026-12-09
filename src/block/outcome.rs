@@ -51,6 +51,7 @@ const OUTPUT_NO: &str = "output_no";
 
 /// How a transaction fared on chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Status {
     /// Every part of the transaction took effect.
     Applied,
@@ -75,6 +76,7 @@ pub enum Status {
 /// item lists and `fallible_segments` are empty while [`Outcome::status`] and
 /// [`Outcome::reported_hash`] are still populated from the events.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Outcome {
     /// Overall status of the transaction.
     pub status: Status,

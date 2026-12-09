@@ -40,6 +40,14 @@ jobs:
             args: --no-default-features --features ledger-8
           - name: ledger-9
             args: --no-default-features --features ledger-9
+          - name: serde
+            args: --no-default-features --features serde
+          - name: serde-ledger-8
+            args: --no-default-features --features serde,ledger-8
+          - name: serde-ledger-9
+            args: --no-default-features --features serde,ledger-9
+          - name: serde-block
+            args: --no-default-features --features serde,block
           - name: default
             args: ""
           - name: all-features
@@ -71,6 +79,14 @@ jobs:
             args: --no-default-features --features ledger-8
           - name: ledger-9
             args: --no-default-features --features ledger-9
+          - name: serde
+            args: --no-default-features --features serde
+          - name: serde-ledger-8
+            args: --no-default-features --features serde,ledger-8
+          - name: serde-ledger-9
+            args: --no-default-features --features serde,ledger-9
+          - name: serde-block
+            args: --no-default-features --features serde,block
           - name: default
             args: ""
           - name: all-features

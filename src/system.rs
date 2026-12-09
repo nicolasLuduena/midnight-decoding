@@ -9,6 +9,7 @@ use crate::{ClaimKind, LedgerVersion};
 /// Cardano bridge claims, move funds between chain pools and the treasury, and
 /// record cNight Dust updates.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SystemTransaction {
     /// The system transaction's hash as computed by the upstream ledger.
     pub hash: [u8; 32],
@@ -20,6 +21,7 @@ pub struct SystemTransaction {
 
 /// What a Midnight system transaction does on chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum SystemTransactionKind {
     /// Replaces the chain's ledger parameters.
@@ -110,6 +112,7 @@ impl SystemTransactionKind {
 /// ([`SystemTransactionKind::DistributeNight`] or
 /// [`SystemTransactionKind::PayFromTreasuryUnshielded`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct UnshieldedOutputInstruction {
     /// Recipient unshielded address (`target_address` in the upstream ledger).
     pub recipient: [u8; 32],
@@ -122,6 +125,7 @@ pub struct UnshieldedOutputInstruction {
 /// A shielded coin payout instruction in
 /// [`SystemTransactionKind::PayFromTreasuryShielded`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ShieldedOutputInstruction {
     /// Recipient shielded coin public key (`target_key` in the upstream
     /// ledger).
@@ -133,6 +137,7 @@ pub struct ShieldedOutputInstruction {
 /// Whether a cNight-to-Dust generation event creates or destroys Dust
 /// generation capacity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum CNightGeneratesDustActionType {
     /// Begins generating Dust from newly locked or bridged cNight.
     Create,
@@ -143,6 +148,7 @@ pub enum CNightGeneratesDustActionType {
 /// A single cNight-to-Dust generation update event carried by
 /// [`SystemTransactionKind::CNightGeneratesDustUpdate`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct CNightGeneratesDustEvent {
     /// Amount of cNight backing this Dust generation event, in the smallest
     /// unit of Night.

@@ -182,6 +182,7 @@ pub const DEFAULT_MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
 ///   before upstream deserialization; the other fields do not apply to system
 ///   transactions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub struct Limits {
     /// Maximum allowed length of the serialized transaction input, in bytes.
