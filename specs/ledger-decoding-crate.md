@@ -164,4 +164,4 @@ Maintenance
 - Measured cost of the upstream dependency, cold, 16 cores: Ledger 9 alone is 293 crates and a 34 second debug build; adding Ledger 8 is 8 more crates and under 2 seconds. A release build of a two-version decoder takes 2 minutes and gives an 11 MB stripped binary. Upstream's proof stack, `reqwest`, `tokio` and `sysinfo` are unconditional dependencies, so features cannot trim it.
 - Upstream release cadence: Ledger 8 in March 2026, Ledger 9 in November 2026, Ledger 10 at release-candidate stage in December 2026. Expect one "add a ledger version" change every few months.
 - Two ledger versions failing to build together has happened upstream twice (midnight-ledger issues 580 and 709). The all-features CI job is the early warning.
-- `midnight-ledger-v9` 1.0.2 exists; the pins stay at Oura's set (1.0.1) until someone checks which version the node builds with.
+- `midnight-ledger-v9` 1.0.2 exists. The pins stay at 1.0.1, the version midnight-node `node-2.1.101` (which Mainnet and Preprod run) builds with. 1.0.2 serializes the same bytes but is only built by node pre-releases (issue #21, `docs/audits/ledger-v9-pin.md`).

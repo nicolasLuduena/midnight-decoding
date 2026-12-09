@@ -65,6 +65,18 @@ pub(super) fn check_with_depth(
     ty: u32,
     bytes: &[u8],
 ) -> Result<usize, DecodeError> {
+    check_all_with_depth(types, std::slice::from_ref(&ty), bytes)
+}
+
+/// Like [`check_with_depth`], for a value of each of `tys`, one after another
+/// from the start of `bytes`. All of them draw from one set of budgets, so a
+/// list of types that repeats one taking no bytes cannot make more values
+/// than one value could.
+pub(super) fn check_all_with_depth(
+    types: &PortableRegistry,
+    tys: &[u32],
+    bytes: &[u8],
+) -> Result<usize, DecodeError> {
     let allowed = values_allowed(bytes.len());
 
     let mut walk = Walk {
@@ -76,7 +88,9 @@ pub(super) fn check_with_depth(
         max_depth: 0,
     };
 
-    walk.value(ty, false, 1)?;
+    for &ty in tys {
+        walk.value(ty, false, 1)?;
+    }
     Ok(walk.max_depth)
 }
 

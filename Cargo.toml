@@ -61,15 +61,20 @@ hex = { version = "0.4", optional = true }
 parity-scale-codec = { version = "3.7.5", optional = true }
 scale-info = { version = "2.11.6", optional = true }
 scale-value = { version = "0.18.2", optional = true, default-features = false }
-serde_json = { version = "1", optional = true }
+serde_json = { version = "1.0.157", optional = true }
 sha2 = "0.11"
 thiserror = "2"
 zeroize = { version = "1", optional = true }
 
 # The Midnight Ledger 9 crates, pinned to the exact versions the Midnight node
-# builds Ledger 9 with. A transaction's bytes are the serialization of these
-# crates' types, so another version may read the same bytes differently or not
-# at all. Some of these crates are used only transitively through
+# builds Ledger 9 with: the `Cargo.lock` of midnight-node tag `node-2.1.101`
+# (commit 86774edf8cc7), the node release that Mainnet and Preprod run per
+# Midnight's support matrix. midnight-ledger-v9 1.0.2 is deliberately not used:
+# it serializes the same bytes, but only node-2.1.200 pre-releases build it,
+# and it would move midnight-storage and midnight-transient-crypto to 3.1.0.
+# See docs/audits/ledger-v9-pin.md. A transaction's bytes are the serialization
+# of these crates' types, so another version may read the same bytes
+# differently or not at all. Some of these crates are used only transitively through
 # midnight-ledger-v9 and are listed here to pin their versions without enabling
 # extra features. They require Rust 1.95 (through midnight-storage's sysinfo).
 midnight-base-crypto = { version = "=1.1.1", optional = true, default-features = false }

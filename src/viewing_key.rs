@@ -175,8 +175,8 @@ impl ViewingKey {
     ///
     /// Dispatches to the upstream crates of [`Transaction::ledger_version`].
     /// Decryption runs inline on the caller's thread (each `CoinCiphertext` has
-    /// a small fixed-size layout, so no dedicated 64 MiB stack thread is
-    /// spawned), with each coin's deserialization and decryption guarded
+    /// a small fixed-size layout, so no 64 MiB-stack decoder thread is
+    /// needed), with each coin's deserialization and decryption guarded
     /// separately against upstream panics.
     ///
     /// Coins without a ciphertext (`None`) and ciphertexts that fail to

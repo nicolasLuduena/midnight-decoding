@@ -50,7 +50,10 @@ fn check_list_limit(count: usize, max_items: usize) -> Result<(), ReadError> {
 /// serializes to at least one byte, so such a list can never decode, and
 /// refusing it here keeps upstream's pre-allocation proportional to the input
 /// size rather than to `max_items`.
-fn check_list_lengths_before_decode(bytes: &[u8], max_items: usize) -> Result<(), ReadError> {
+pub(crate) fn check_list_lengths_before_decode(
+    bytes: &[u8],
+    max_items: usize,
+) -> Result<(), ReadError> {
     let (_, mut body) =
         crate::tags::split_tag_and_body(bytes).ok_or("the bytes do not start with a tag")?;
 
