@@ -7,7 +7,7 @@
 //!
 //! - [`Block`] and [`Header`] decode and encode raw SCALE blocks and parse the
 //!   JSON shapes returned by a Substrate node's RPC API.
-//! - [`Metadata`] decodes Substrate V14/V15 runtime metadata and reads
+//! - [`Metadata`] decodes Substrate V14/V15/V16 runtime metadata and reads
 //!   extrinsics and `System.Events` safely with pre-allocation and depth
 //!   guards in [`bounds`].
 //! - [`read_block`] (or [`Metadata::decode_block`]) decodes a block end to

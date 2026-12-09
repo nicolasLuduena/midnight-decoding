@@ -16,7 +16,7 @@ Differential tests compare real network fixtures field by field against upstream
 
 - `ledger-8` (enabled by default): decodes Ledger 8 transactions using the pinned upstream Ledger 8 crates.
 - `ledger-9` (enabled by default): decodes Ledger 9 transactions using the pinned upstream Ledger 9 crates.
-- `block` (opt-in): decodes SCALE Midnight blocks, Substrate V14/V15 runtime metadata, runtime events (`System.Events`), and transaction execution outcomes (`midnight_decoding::block`). It stays off by default so transaction-only tools build without SCALE or metadata dependencies.
+- `block` (opt-in): decodes SCALE Midnight blocks, Substrate V14/V15/V16 runtime metadata, runtime events (`System.Events`), and transaction execution outcomes (`midnight_decoding::block`). It stays off by default so transaction-only tools build without SCALE or metadata dependencies.
 - Single-version builds (`--no-default-features --features ledger-8` or `--no-default-features --features ledger-9`): compile in only the ledger version you need. Passing a transaction for a known version whose feature is off returns `Error::VersionNotCompiledIn(version)`.
 - `--no-default-features`: builds with no upstream Midnight ledger crates for tag inspection only.
 
@@ -298,7 +298,7 @@ The Ledger 8 and Ledger 9 pins are the versions in the `Cargo.lock` of [`midnigh
 
 ## Blocks, runtime events, and outcomes (`block` feature)
 
-Enable the opt-in `block` feature to decode raw SCALE Midnight blocks and `System.Events` against V14/V15 runtime metadata, pick out Midnight user and system transactions, and settle each transaction's on-chain outcome (`Applied`, `PartlyApplied`, `Failed`, or `Unknown`, with which fallible segments the runtime events prove took effect or failed) and each system transaction's (`Applied`, `Failed`, or `Unknown`):
+Enable the opt-in `block` feature to decode raw SCALE Midnight blocks and `System.Events` against V14/V15/V16 runtime metadata, pick out Midnight user and system transactions, and settle each transaction's on-chain outcome (`Applied`, `PartlyApplied`, `Failed`, or `Unknown`, with which fallible segments the runtime events prove took effect or failed) and each system transaction's (`Applied`, `Failed`, or `Unknown`):
 
 ```rust,ignore
 use midnight_decoding::block::{Metadata, events_for_extrinsic, outcome, read_block};

@@ -30,6 +30,7 @@ Only a test-author commit (`test(<id>): freeze acceptance tests` or `test(<id>):
 - `tests/timestamp_signed.rs`
 - `tests/worker_pool.rs`
 - `src/contained/pool_tests.rs`
+- `tests/block_metadata_v16.rs`
 
 ## Threat model and adversarial checks
 
