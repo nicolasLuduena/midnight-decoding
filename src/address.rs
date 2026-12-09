@@ -10,7 +10,8 @@
 //! [Bech32m]: https://github.com/bitcoin/bips/blob/master/bip-0350.mediawiki
 
 use ::bech32::primitives::decode::CheckedHrpstring;
-use ::bech32::{Bech32m, Hrp};
+use ::bech32::primitives::iter::{ByteIterExt, Fe32IterExt};
+use ::bech32::{Bech32m, Checksum, Hrp};
 
 use crate::Error;
 
@@ -22,6 +23,9 @@ const UNSHIELDED_ADDRESS_TYPE: &str = "addr";
 
 /// Credential type of a shielded payment address.
 const SHIELDED_ADDRESS_TYPE: &str = "shield-addr";
+
+/// Longest human-readable part Bech32m allows (BIP-173).
+const MAX_HRP_LENGTH: usize = 83;
 
 /// A Midnight network, which selects the network segment of a Bech32m
 /// human-readable part.
@@ -261,6 +265,13 @@ pub(crate) fn hrp(kind: &str, network: &Network) -> Result<Hrp, Error> {
         Network::Mainnet => format!("{PREFIX}_{kind}"),
         Network::Preprod | Network::Preview | Network::Custom(_) => {
             let id = network.as_str().unwrap_or_default();
+            // Refuse an identifier that cannot fit a human-readable part
+            // before scanning or copying it.
+            if id.len() > MAX_HRP_LENGTH {
+                return Err(invalid(
+                    "the network identifier is too long for a Bech32m human-readable part",
+                ));
+            }
             validate_network_id(id)?;
             format!("{PREFIX}_{kind}_{id}")
         }
@@ -270,14 +281,21 @@ pub(crate) fn hrp(kind: &str, network: &Network) -> Result<Hrp, Error> {
     })
 }
 
-/// Encodes `data` as lowercase Bech32m under `hrp`, writing into a string
-/// allocated once at its final length.
+/// Encodes `data` as lowercase Bech32m under `hrp`, streaming characters
+/// into a string allocated once at its final length, so no intermediate
+/// buffer (such as the stack array `bech32::encode_lower_to_fmt` uses) holds
+/// a copy of a secret payload.
 pub(crate) fn encode(hrp: Hrp, data: &[u8]) -> Result<String, Error> {
     let length = ::bech32::encoded_length::<Bech32m>(hrp, data)
         .map_err(|_| invalid("the encoded string would exceed the Bech32m length limit"))?;
     let mut out = String::with_capacity(length);
-    ::bech32::encode_lower_to_fmt::<Bech32m, String>(&mut out, hrp, data)
-        .map_err(|_| invalid("Bech32m encoding failed"))?;
+    out.extend(
+        data.iter()
+            .copied()
+            .bytes_to_fes()
+            .with_checksum::<Bech32m>(&hrp)
+            .chars(),
+    );
     Ok(out)
 }
 
@@ -290,6 +308,11 @@ pub(crate) fn decode<'s>(
     network: &Network,
 ) -> Result<CheckedHrpstring<'s>, Error> {
     let expected = hrp(kind, network)?;
+    // Bech32m strings are at most this long; refuse longer input before the
+    // parser scans it.
+    if encoded.len() > Bech32m::CODE_LENGTH {
+        return Err(invalid("the string is longer than any Bech32m string"));
+    }
     let checked = CheckedHrpstring::new::<Bech32m>(encoded).map_err(|_| {
         invalid("not a valid Bech32m string (checksum, characters, case, or separator)")
     })?;
@@ -345,6 +368,32 @@ mod tests {
     }
 
     #[test]
+    fn huge_inputs_are_refused_before_parsing() {
+        let network = Network::Custom("a".repeat(MAX_HRP_LENGTH + 1));
+        let err = UnshieldedAddress::from_bech32m("mn_addr1", &network).unwrap_err();
+        assert!(matches!(err, Error::InvalidBech32(_)));
+
+        let long = format!("mn_addr1{}", "q".repeat(Bech32m::CODE_LENGTH));
+        let err = UnshieldedAddress::from_bech32m(&long, &Network::Mainnet).unwrap_err();
+        assert_eq!(
+            err,
+            Error::InvalidBech32("the string is longer than any Bech32m string".into())
+        );
+    }
+
+    #[test]
+    fn streaming_encoder_matches_the_crate_encoder() {
+        for network in [Network::Mainnet, Network::Custom("my-private-net-5".into())] {
+            let hrp = hrp(SHIELDED_ADDRESS_TYPE, &network).unwrap();
+            let data: Vec<u8> = (0..64).collect();
+            let expected = ::bech32::encode::<Bech32m>(hrp, &data).unwrap();
+            let actual = encode(hrp, &data).unwrap();
+            assert_eq!(actual, expected);
+            assert_eq!(actual.capacity(), actual.len());
+        }
+    }
+
+    #[test]
     fn non_zero_padding_is_rejected() {
         // 32 bytes = 256 bits -> 52 five-bit groups with 4 padding bits.
         let hrp = hrp(UNSHIELDED_ADDRESS_TYPE, &Network::Mainnet).unwrap();
@@ -354,7 +403,6 @@ mod tests {
         // Re-encode the same five-bit groups with the last one's padding bit
         // set, and a fresh checksum.
         use ::bech32::Fe32;
-        use ::bech32::primitives::iter::{ByteIterExt, Fe32IterExt};
         let mut groups: Vec<Fe32> = [0u8; 32].iter().copied().bytes_to_fes().collect();
         let last = groups.len() - 1;
         groups[last] = Fe32::try_from(1u8).unwrap();
