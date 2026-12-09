@@ -867,12 +867,15 @@ pub(super) mod tests {
     use super::*;
     use crate::block::{Block, parse_hash};
 
+    /// The SCALE bytes of the Midnight preprod runtime metadata.
+    pub(in crate::block) fn preprod_metadata_bytes() -> Vec<u8> {
+        let text = include_str!("../../tests/fixtures/preprod_metadata.hex").trim();
+        hex::decode(text.strip_prefix("0x").unwrap_or(text)).unwrap()
+    }
+
     /// The metadata of the Midnight preprod runtime, spec version 2001100.
     pub(in crate::block) fn preprod_metadata() -> Metadata {
-        let hex_str = include_str!("../../tests/fixtures/preprod_metadata.hex");
-        let bytes = hex::decode(hex_str.trim().trim_start_matches("0x")).unwrap();
-
-        Metadata::decode(&bytes).unwrap()
+        Metadata::decode(&preprod_metadata_bytes()).unwrap()
     }
 
     /// The fixture entry of the preprod block at `height`.
@@ -889,13 +892,9 @@ pub(super) mod tests {
     /// The value of `System.Events` in the state of the preprod block at
     /// `height`, as a preprod node gives it.
     pub(in crate::block) fn preprod_events(height: u64) -> Vec<u8> {
-        hex::decode(
-            fixture(height)["events"]
-                .as_str()
-                .unwrap()
-                .trim_start_matches("0x"),
-        )
-        .unwrap()
+        let fixture = fixture(height);
+        let text = fixture["events"].as_str().unwrap();
+        hex::decode(text.strip_prefix("0x").unwrap_or(text)).unwrap()
     }
 
     /// The preprod block at `height`, as the chain stores it.
@@ -1641,13 +1640,8 @@ mod panic_containment_tests {
 
 #[cfg(test)]
 mod hardening_tests {
-    use super::tests::preprod_metadata;
+    use super::tests::{preprod_metadata, preprod_metadata_bytes};
     use super::*;
-
-    fn preprod_metadata_bytes() -> Vec<u8> {
-        let hex_str = include_str!("../../tests/fixtures/preprod_metadata.hex");
-        hex::decode(hex_str.trim().trim_start_matches("0x")).unwrap()
-    }
 
     #[test]
     fn metadata_without_the_meta_magic_is_malformed() {

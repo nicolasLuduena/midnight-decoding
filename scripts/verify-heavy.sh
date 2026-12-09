@@ -16,6 +16,12 @@ FUZZ_TARGETS=(
     "read_transaction"
     "read_system_transaction"
     "viewing_key"
+    "typed_transaction"
+    "typed_system_transaction"
+    "block_decode"
+    "read_block"
+    "metadata_decode"
+    "block_events"
 )
 
 usage() {
@@ -29,7 +35,7 @@ Commands:
   powerset        Run clippy and tests across the full Cargo feature powerset
   api             Compare live `cargo public-api --simplified` against api/public-api.txt
   mutants         Run `cargo mutants --in-diff` against ${MUTANTS_BASE:-origin/main}...HEAD
-  fuzz            Seed fuzz corpora from tests/fixtures/*.hex and run all fuzz targets
+  fuzz            Seed fuzz corpora from tests/fixtures/ and run all fuzz targets
   --update-api    Regenerate api/public-api.txt from live `cargo public-api --simplified`
   -h, --help      Show this help message
 
@@ -124,6 +130,7 @@ run_mutants() {
 seed_fuzz_corpora() {
     require_cmd python3
     python3 - "${REPO_ROOT}" "${FUZZ_TARGETS[@]}" <<'PY'
+import json
 import pathlib
 import sys
 
@@ -132,30 +139,59 @@ targets = sys.argv[2:]
 fixtures_dir = repo_root / "tests" / "fixtures"
 corpus_root = repo_root / "fuzz" / "corpus"
 
+# Targets fed whole blocks, `System.Events` storage values, or runtime
+# metadata; every other target is fed serialized (system) transactions.
+BLOCK_TARGETS = {"block_decode", "read_block"}
+EVENTS_TARGETS = {"block_events"}
+METADATA_TARGETS = {"metadata_decode"}
+
 # Deterministic valid Jubjub scalar (1 in little-endian) + 32-byte coin public key
 # so viewing_key seeds immediately decode real transactions and exercise matching.
 sample_vk_prefix = bytes([1] + [0] * 31) + bytes(32)
 
-hex_files = sorted(fixtures_dir.glob("*.hex"))
-for target in targets:
-    (corpus_root / target).mkdir(parents=True, exist_ok=True)
+
+def unhex(text):
+    text = text.strip()
+    if text.startswith(("0x", "0X")):
+        text = text[2:]
+    return bytes.fromhex("".join(text.split()))
+
+
+# Runtime metadata fixtures are named `*_metadata.hex`; every other `.hex`
+# fixture is a serialized (system) transaction.
+transactions = {}
+metadata = {}
+for path in sorted(fixtures_dir.glob("*.hex")):
+    kind = metadata if path.stem.endswith("_metadata") else transactions
+    kind[f"seed_{path.stem}"] = unhex(path.read_text(encoding="utf-8"))
+blocks = {}
+events = {}
+for entry in json.loads((fixtures_dir / "preprod_blocks.json").read_text(encoding="utf-8")):
+    height = entry["height"]
+    blocks[f"seed_preprod_block_{height}"] = unhex(entry["raw"])
+    events[f"seed_preprod_events_{height}"] = unhex(entry["events"])
 
 seeded = 0
-for hex_path in hex_files:
-    raw_text = hex_path.read_text(encoding="utf-8").strip()
-    if raw_text.startswith(("0x", "0X")):
-        raw_text = raw_text[2:]
-    compact = "".join(raw_text.split())
-    payload = bytes.fromhex(compact)
-    seed_name = f"seed_{hex_path.stem}"
+for target in targets:
+    if target in BLOCK_TARGETS:
+        seeds = blocks
+    elif target in EVENTS_TARGETS:
+        seeds = events
+    elif target in METADATA_TARGETS:
+        seeds = metadata
+    else:
+        seeds = transactions
 
-    for target in targets:
-        dest = corpus_root / target / seed_name
-        dest.write_bytes(payload)
+    target_dir = corpus_root / target
+    target_dir.mkdir(parents=True, exist_ok=True)
+    for seed_name, payload in seeds.items():
+        (target_dir / seed_name).write_bytes(payload)
         if target == "viewing_key":
-            vk_dest = corpus_root / target / f"{seed_name}_vk"
-            vk_dest.write_bytes(sample_vk_prefix + payload)
-    seeded += 1
+            (target_dir / f"{seed_name}_vk").write_bytes(sample_vk_prefix + payload)
+        seeded += 1
+
+    if not seeds:
+        sys.exit(f"error: no fixture seeds found for fuzz target '{target}'")
 
 print(f"==> [fuzz] seeded {seeded} fixture(s) into {len(targets)} fuzz corpora")
 PY

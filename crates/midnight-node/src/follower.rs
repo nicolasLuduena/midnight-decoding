@@ -642,17 +642,27 @@ impl Follower {
         head: Header,
         last: BlockRef,
     ) -> Result<(), StepError> {
-        if head.number < last.height {
-            return Ok(());
-        }
-        if head.number == last.height {
-            if head.hash() == last.hash {
-                return Ok(());
-            }
-            return Err(StepError::Fatal(FollowError::FinalityViolation(format!(
-                "finalized head {} conflicts with previously yielded finalized block {last}",
-                head.block_ref()
-            ))));
+        if head.number <= last.height {
+            // A finalized block at a height still on the trail must be the one
+            // already yielded there. Heights dropped from the trail cannot be
+            // checked without asking the node again, so they are ignored.
+            return match self.trail.block_at(head.number) {
+                Some(yielded) if yielded.hash != head.hash() => {
+                    Err(StepError::Fatal(FollowError::FinalityViolation(format!(
+                        "finalized head {} conflicts with previously yielded finalized block \
+                         {yielded}",
+                        head.block_ref()
+                    ))))
+                }
+                Some(_) => Ok(()),
+                None => {
+                    debug!(
+                        height = head.number,
+                        "finalized head is below the remembered blocks; ignoring"
+                    );
+                    Ok(())
+                }
+            };
         }
 
         if head.number.saturating_sub(last.height) > MAX_GAP {
