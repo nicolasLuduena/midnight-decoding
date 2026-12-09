@@ -59,7 +59,7 @@ hex = { version = "0.4", optional = true }
 parity-scale-codec = { version = "3.7.5", optional = true }
 scale-info = { version = "2.11.6", optional = true }
 scale-value = { version = "0.18.2", optional = true, default-features = false }
-serde_json = { version = "1", optional = true }
+serde_json = { version = "1.0.157", optional = true }
 sha2 = "0.11"
 thiserror = "2"
 zeroize = { version = "1", optional = true }

@@ -1,0 +1,26 @@
+# `cargo audit` configuration, read by the `Dependency advisories` CI job.
+#
+# Every ignored advisory below comes in only through the exact-pinned upstream
+# Midnight ledger crates (`midnight-transient-crypto` -> `midnight-zk-stdlib`
+# -> `blake2b_halo2` -> `midnight-curves`), and its only fix is a new major
+# version those crates do not accept. Drop each entry once the upstream pins
+# move to a patched version; re-check each one when they move.
+
+[advisories]
+ignore = [
+    # crypto-bigint 0.5.5 (via elliptic-curve 0.13 for k256 / p256 in
+    # midnight-curves): timing variability in operations meant to be
+    # constant-time; patched only in >= 0.7.6. This crate decodes public chain
+    # data and does no k256 / p256 arithmetic on secrets (`ViewingKey` uses
+    # Jubjub). Callers doing secret-key arithmetic through the re-exported
+    # `typed` upstream crates inherit this advisory.
+    "RUSTSEC-2026-0387",
+    # curve25519-dalek 4.1.3 (via midnight-curves): wrong scalar multiplication
+    # results on the AVX-512 backend, which 4.1.x selects at runtime only when
+    # compiled with a nightly compiler and run on an AVX-512 IFMA CPU; patched
+    # only in >= 5.1.0. CI and the test suites build with stable Rust; the
+    # nightly `cargo fuzz` builds are local test harnesses only. A downstream
+    # crate building with nightly can opt out with
+    # `--cfg curve25519_dalek_backend="serial"`, as the advisory describes.
+    "RUSTSEC-2026-0620",
+]
