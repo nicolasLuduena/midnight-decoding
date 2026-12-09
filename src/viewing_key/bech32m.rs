@@ -195,8 +195,8 @@ fn compact_decode(payload: &[u8]) -> Option<Zeroizing<[u8; 32]>> {
             if second == 0 {
                 return None;
             }
-            let value = u16::from_le_bytes([first, second]) >> 2;
-            write_low(&mut out, &value.to_le_bytes());
+            let value = Zeroizing::new((u16::from_le_bytes([first, second]) >> 2).to_le_bytes());
+            write_low(&mut out, &*value);
         }
         0b10 => {
             let &[second, third, fourth] = rest else {
@@ -205,8 +205,10 @@ fn compact_decode(payload: &[u8]) -> Option<Zeroizing<[u8; 32]>> {
             if third == 0 && fourth == 0 {
                 return None;
             }
-            let value = u32::from_le_bytes([first, second, third, fourth]) >> 2;
-            write_low(&mut out, &value.to_le_bytes());
+            let value = Zeroizing::new(
+                (u32::from_le_bytes([first, second, third, fourth]) >> 2).to_le_bytes(),
+            );
+            write_low(&mut out, &*value);
         }
         _ => {
             let n = usize::from(first >> 2) + 4;
