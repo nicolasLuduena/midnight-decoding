@@ -10,9 +10,15 @@
 
 use std::fmt;
 
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::{Error, LedgerVersion, Transaction};
+
+#[cfg(feature = "bech32")]
+mod bech32m;
+
+#[cfg(feature = "bech32")]
+pub use bech32m::EncodedViewingKey;
 
 #[cfg(feature = "ledger-8")]
 mod v8;
@@ -113,6 +119,46 @@ impl ViewingKey {
         Ok(Self { bytes })
     }
 
+    /// Builds a viewing key from its 32 bytes written as 64 hexadecimal
+    /// digits, in the same byte order [`ViewingKey::from_bytes`] takes.
+    ///
+    /// Digits may be lowercase or uppercase, and the string may start with a
+    /// single lowercase `0x`. The digits are decoded straight into a buffer
+    /// that is wiped when dropped, so no unwiped copy of the key bytes is
+    /// left behind, whether the call succeeds or fails.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidViewingKey`], without echoing the input, if
+    /// `hex` is not exactly 64 hexadecimal digits after an optional `0x`
+    /// (so `0X…`, `0x0x…`, whitespace, and other characters are refused) or
+    /// if the bytes are not a valid encryption secret key.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use midnight_decoding::ViewingKey;
+    ///
+    /// let key = ViewingKey::from_hex(
+    ///     "0x0100000000000000000000000000000000000000000000000000000000000000",
+    /// )?;
+    /// assert_eq!(format!("{key:?}"), "ViewingKey(<redacted>)");
+    /// assert!(ViewingKey::from_hex("0x0x01").is_err());
+    /// # Ok::<(), midnight_decoding::Error>(())
+    /// ```
+    pub fn from_hex(hex: &str) -> Result<Self, Error> {
+        let digits = hex.strip_prefix("0x").unwrap_or(hex).as_bytes();
+        if digits.len() != 64 {
+            return Err(Error::InvalidViewingKey);
+        }
+        let mut bytes = Zeroizing::new([0u8; 32]);
+        let (pairs, _) = digits.as_chunks::<2>();
+        for (byte, &[high, low]) in bytes.iter_mut().zip(pairs) {
+            *byte = (hex_digit(high)? << 4) | hex_digit(low)?;
+        }
+        Self::from_bytes(*bytes)
+    }
+
     /// Finds every shielded output and transient in `transaction` whose
     /// ciphertext this viewing key can decrypt, without checking the decrypted
     /// coin against the on-chain commitment.
@@ -131,8 +177,8 @@ impl ViewingKey {
     ///
     /// Dispatches to the upstream crates of [`Transaction::ledger_version`].
     /// Decryption runs inline on the caller's thread (each `CoinCiphertext` has
-    /// a small fixed-size layout, so no dedicated 64 MiB stack thread is
-    /// spawned), with each coin's deserialization and decryption guarded
+    /// a small fixed-size layout, so no 64 MiB-stack decoder thread is
+    /// needed), with each coin's deserialization and decryption guarded
     /// separately against upstream panics.
     ///
     /// Coins without a ciphertext (`None`) and ciphertexts that fail to
@@ -295,6 +341,16 @@ impl Drop for ViewingKey {
 impl fmt::Debug for ViewingKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("ViewingKey(<redacted>)")
+    }
+}
+
+/// Decodes one ASCII hexadecimal digit, either case.
+fn hex_digit(digit: u8) -> Result<u8, Error> {
+    match digit {
+        b'0'..=b'9' => Ok(digit - b'0'),
+        b'a'..=b'f' => Ok(digit - b'a' + 10),
+        b'A'..=b'F' => Ok(digit - b'A' + 10),
+        _ => Err(Error::InvalidViewingKey),
     }
 }
 

@@ -71,7 +71,7 @@ fn map_version_specific_update(
 
 /// Checks `limits.max_nodes` and `limits.max_child_refs` in one
 /// allocation-free pass over the raw `TopoSortedNodes` list.
-fn check_node_graph(bytes: &[u8], limits: Limits) -> Result<(), ReadError> {
+pub(crate) fn check_node_graph(bytes: &[u8], limits: Limits) -> Result<(), ReadError> {
     read::scan_node_list(bytes, limits.max_nodes, limits.max_child_refs, &mut ())?;
     Ok(())
 }

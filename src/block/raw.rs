@@ -66,6 +66,9 @@ pub struct Header {
 impl Header {
     /// Parses a header from the JSON object returned by a Substrate JSON-RPC
     /// node (e.g., `chain_getBlock` or `chain_newHead`).
+    ///
+    /// Each digest log must be one well-formed SCALE digest item with no
+    /// bytes left over, so [`Header::hash`] only ever hashes valid SCALE.
     pub fn from_json(value: &Value) -> Result<Self, DecodeError> {
         let logs = value
             .pointer("/digest/logs")
@@ -77,7 +80,10 @@ impl Header {
             number: json_number(field(value, "number")?)?,
             state_root: json_hash(field(value, "stateRoot")?)?,
             extrinsics_root: json_hash(field(value, "extrinsicsRoot")?)?,
-            digest: logs.iter().map(json_bytes).collect::<Result<_, _>>()?,
+            digest: logs
+                .iter()
+                .map(|log| json_scale(log, "a digest log", |input| input.digest_log()))
+                .collect::<Result<_, _>>()?,
         })
     }
 
@@ -175,6 +181,11 @@ pub struct Block {
 
 impl Block {
     /// Parses a block from the JSON value returned by `chain_getBlock`.
+    ///
+    /// Each extrinsic must be one compact-length-prefixed byte run whose length
+    /// matches the entry exactly, and each digest log is checked as in
+    /// [`Header::from_json`], so the parsed block reads back from
+    /// [`Block::encode`] through [`Block::decode`].
     pub fn from_json(value: &Value) -> Result<Self, DecodeError> {
         let block = value
             .get("block")
@@ -189,7 +200,7 @@ impl Block {
             header: Header::from_json(field(block, "header")?)?,
             extrinsics: extrinsics
                 .iter()
-                .map(json_bytes)
+                .map(|extrinsic| json_scale(extrinsic, "an extrinsic", |input| input.extrinsic()))
                 .collect::<Result<_, _>>()?,
         })
     }
@@ -387,6 +398,28 @@ fn json_bytes(value: &Value) -> Result<Vec<u8>, DecodeError> {
         .map_err(|error| malformed(format!("invalid hex: {error}")))
 }
 
+/// Parses one SCALE item from a JSON hex string: `item` must read the bytes
+/// exactly, with none left over, so that a block parsed from JSON encodes to
+/// SCALE that [`Block::decode`] reads back.
+fn json_scale(
+    value: &Value,
+    what: &str,
+    item: impl for<'a> Fn(&mut Input<'a>) -> Result<(), DecodeError>,
+) -> Result<Vec<u8>, DecodeError> {
+    let bytes = json_bytes(value)?;
+    let mut input = Input(&bytes);
+    item(&mut input)?;
+
+    if !input.0.is_empty() {
+        return Err(malformed(format!(
+            "{} bytes are left over after {what}",
+            input.0.len()
+        )));
+    }
+
+    Ok(bytes)
+}
+
 /// Parses a 32-byte hash from a JSON value.
 pub fn json_hash(value: &Value) -> Result<Hash, DecodeError> {
     value
@@ -565,27 +598,27 @@ mod hex_prefix_tests {
 
     #[test]
     fn a_header_with_one_0x_prefix_reads() {
-        let header = Header::from_json(&header_json("0x10", "0x0400")).unwrap();
+        let header = Header::from_json(&header_json("0x10", "0x0000")).unwrap();
 
         assert_eq!(header.number, 16);
-        assert_eq!(header.digest, vec![vec![0x04, 0x00]]);
+        assert_eq!(header.digest, vec![vec![0x00, 0x00]]);
     }
 
     #[test]
     fn a_block_number_prefixed_0x_twice_is_malformed() {
-        let error = Header::from_json(&header_json("0x0x10", "0x0400")).unwrap_err();
+        let error = Header::from_json(&header_json("0x0x10", "0x0000")).unwrap_err();
 
         assert!(matches!(error, DecodeError::Malformed(_)), "{error:?}");
     }
 
     #[test]
     fn a_digest_log_or_extrinsic_prefixed_0x_twice_is_malformed() {
-        let error = Header::from_json(&header_json("0x10", "0x0x0400")).unwrap_err();
+        let error = Header::from_json(&header_json("0x10", "0x0x0000")).unwrap_err();
         assert!(matches!(error, DecodeError::Malformed(_)), "{error:?}");
 
         let block = json!({
             "block": {
-                "header": header_json("0x10", "0x0400"),
+                "header": header_json("0x10", "0x0000"),
                 "extrinsics": ["0x0x0400"],
             }
         });

@@ -7,7 +7,7 @@
 //!
 //! - [`Block`] and [`Header`] decode and encode raw SCALE blocks and parse the
 //!   JSON shapes returned by a Substrate node's RPC API.
-//! - [`Metadata`] decodes Substrate V14/V15 runtime metadata and reads
+//! - [`Metadata`] decodes Substrate V14/V15/V16 runtime metadata and reads
 //!   extrinsics and `System.Events` safely with pre-allocation and depth
 //!   guards in [`bounds`].
 //! - [`read_block`] (or [`Metadata::decode_block`]) decodes a block end to
@@ -16,7 +16,9 @@
 //!   and system transactions as bytes ready for [`crate::read_transaction`]
 //!   and [`crate::read_system_transaction`].
 //! - [`outcome::settle`] reads an extrinsic's runtime events against a
-//!   decoded (or unreadable) transaction to report how the chain applied it.
+//!   decoded (or unreadable) transaction to report how the chain applied it,
+//!   and [`outcome::settle_system`] reports whether a system transaction's
+//!   extrinsic went through.
 
 pub mod bounds;
 mod events;
@@ -179,7 +181,8 @@ pub struct DecodedHeader {
     /// present.
     pub runtime_version: Option<u32>,
     /// Block timestamp in milliseconds since the Unix epoch, read from the
-    /// `Timestamp.set` extrinsic if present.
+    /// first unsigned `Timestamp.set` extrinsic (the inherent the block author
+    /// sets), if present. A signed `Timestamp.set` is never read.
     pub timestamp: Option<u64>,
 }
 
@@ -268,8 +271,9 @@ pub fn events_for_extrinsic(events: &[Event], extrinsic_index: u32) -> Vec<&Even
 ///
 /// Checks that the block header's runtime spec version (when present) matches
 /// `metadata.spec_version()` (when present), decodes every extrinsic with
-/// bounded SCALE decoding, extracts the block timestamp from `Timestamp.set`,
-/// and picks out Midnight user and system transactions as raw bytes.
+/// bounded SCALE decoding, extracts the block timestamp from the unsigned
+/// `Timestamp.set` inherent, and picks out Midnight user and system
+/// transactions as raw bytes.
 ///
 /// Fails with [`DecodeError::TooLarge`] when `bytes` is longer than
 /// [`DEFAULT_MAX_BLOCK_SIZE`]; use [`read_block_with_limits`] to choose the
@@ -314,7 +318,10 @@ pub fn read_block_with_limits(
                 DecodeError::Malformed(format!("cannot read extrinsic {index}: {error}"))
             })?;
 
-        if timestamp.is_none() && decoded.call.is(TIMESTAMP_PALLET, TIMESTAMP_CALL) {
+        if timestamp.is_none()
+            && !decoded.signed
+            && decoded.call.is(TIMESTAMP_PALLET, TIMESTAMP_CALL)
+        {
             timestamp = decoded
                 .call
                 .args

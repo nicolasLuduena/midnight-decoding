@@ -767,3 +767,160 @@ async fn finalized_mode_rejects_conflicting_finalized_head() {
         "expected FinalityViolation, got {err:?}"
     );
 }
+
+#[tokio::test]
+async fn finalized_mode_rejects_conflicting_finalized_head_at_older_height() {
+    let blocks = preprod_blocks();
+    // Build a conflicting block at height 3379900 (blocks[1]), which will be
+    // strictly below last.height (3379902 = blocks[3]) and at the lower edge
+    // of a 3-block remembered window [3379900, 3379901, 3379902].
+    let mut conflicting = forked(3_379_900, blocks[0]["hash"].as_str().unwrap());
+    conflicting["chain_getBlock"]["block"]["header"]["stateRoot"] =
+        json!(format!("0x{}", "dd".repeat(32)));
+    let hash = Header::from_json(&conflicting["chain_getBlock"]["block"]["header"])
+        .unwrap()
+        .hash();
+    conflicting["hash"] = json!(format!("0x{}", hex::encode(hash)));
+    assert_ne!(
+        block_ref_of(&conflicting).hash,
+        block_ref_of(&blocks[1]).hash,
+        "conflicting header must have a different hash from blocks[1]"
+    );
+
+    let mut all = blocks.clone();
+    all.push(conflicting.clone());
+
+    let session = Session::open(vec![blocks[0].clone()]).then_when_idle(vec![
+        blocks[1].clone(),
+        blocks[2].clone(),
+        blocks[3].clone(),
+        conflicting.clone(),
+        blocks[4].clone(),
+    ]);
+    let node = ScriptedNode::start(PREPROD_GENESIS, all, vec![session]).await;
+
+    let mut cfg = fast_config(&node.url, Network::Preprod, Start::Tip);
+    cfg.mode = FollowMode::Finalized;
+    cfg.remembered_blocks = 3;
+    let mut follower = Follower::new(cfg);
+
+    for expected in &blocks[..4] {
+        match next_event(&mut follower).await {
+            FollowEvent::Block(got) => assert_eq!(got.block_ref, block_ref_of(expected)),
+            FollowEvent::Reset(r) => panic!("unexpected reset in finalized mode: {r}"),
+        }
+    }
+
+    let err = match tokio::time::timeout(WAIT, follower.next())
+        .await
+        .expect("timed out waiting for FinalityViolation")
+    {
+        Err(err) => err,
+        Ok(FollowEvent::Block(got)) => panic!(
+            "conflicting older finalized head must fail with FinalityViolation, \
+             but follower kept going and yielded block {}",
+            got.block_ref
+        ),
+        Ok(FollowEvent::Reset(r)) => panic!(
+            "conflicting older finalized head must fail with FinalityViolation, \
+             but follower yielded Reset({r})"
+        ),
+    };
+    assert!(
+        matches!(err, FollowError::FinalityViolation(_)),
+        "expected FinalityViolation, got {err:?}"
+    );
+    assert_eq!(
+        node.connection_count(),
+        1,
+        "must not retry finality violation"
+    );
+}
+
+#[tokio::test]
+async fn finalized_mode_ignores_same_finalized_head_at_older_height_and_continues() {
+    let blocks = preprod_blocks();
+    // Advance through blocks[0..=2], then re-announce blocks[1] (middle of trail)
+    // and blocks[0] (lowest on trail), then advance to blocks[3].
+    let session = Session::open(vec![blocks[0].clone()]).then_when_idle(vec![
+        blocks[1].clone(),
+        blocks[2].clone(),
+        blocks[1].clone(),
+        blocks[0].clone(),
+        blocks[3].clone(),
+    ]);
+    let node = ScriptedNode::start(PREPROD_GENESIS, blocks.clone(), vec![session]).await;
+
+    let mut cfg = fast_config(&node.url, Network::Preprod, Start::Tip);
+    cfg.mode = FollowMode::Finalized;
+    let mut follower = Follower::new(cfg);
+
+    for expected in [&blocks[0], &blocks[1], &blocks[2], &blocks[3]] {
+        match next_event(&mut follower).await {
+            FollowEvent::Block(got) => assert_eq!(got.block_ref, block_ref_of(expected)),
+            FollowEvent::Reset(r) => panic!("unexpected reset in finalized mode: {r}"),
+        }
+    }
+
+    assert_eq!(
+        node.connection_count(),
+        1,
+        "must not reconnect on duplicate older head"
+    );
+}
+
+#[tokio::test]
+async fn finalized_mode_ignores_finalized_head_older_than_remembered_window_and_continues() {
+    let blocks = preprod_blocks();
+    // Build a block at height 3379899 (blocks[0]'s height) with a different hash.
+    // Once blocks[0..=2] are yielded with remembered_blocks = 2, height 3379899
+    // has been evicted from the trail, so any finalized head at that height must
+    // be ignored cleanly without error or extra RPC lookups.
+    let mut evicted_other = blocks[0].clone();
+    evicted_other["chain_getBlock"]["block"]["header"]["stateRoot"] =
+        json!(format!("0x{}", "ee".repeat(32)));
+    let hash = Header::from_json(&evicted_other["chain_getBlock"]["block"]["header"])
+        .unwrap()
+        .hash();
+    evicted_other["hash"] = json!(format!("0x{}", hex::encode(hash)));
+    assert_ne!(
+        block_ref_of(&evicted_other).hash,
+        block_ref_of(&blocks[0]).hash,
+        "evicted_other must have a different hash from blocks[0]"
+    );
+
+    let mut all = blocks.clone();
+    all.push(evicted_other.clone());
+
+    let session = Session::open(vec![blocks[0].clone()]).then_when_idle(vec![
+        blocks[1].clone(),
+        blocks[2].clone(),
+        blocks[0].clone(),
+        evicted_other.clone(),
+        blocks[3].clone(),
+    ]);
+    let node = ScriptedNode::start(PREPROD_GENESIS, all, vec![session]).await;
+
+    let mut cfg = fast_config(&node.url, Network::Preprod, Start::Tip);
+    cfg.mode = FollowMode::Finalized;
+    cfg.remembered_blocks = 2;
+    let mut follower = Follower::new(cfg);
+
+    for expected in [&blocks[0], &blocks[1], &blocks[2], &blocks[3]] {
+        match next_event(&mut follower).await {
+            FollowEvent::Block(got) => assert_eq!(got.block_ref, block_ref_of(expected)),
+            FollowEvent::Reset(r) => panic!("unexpected reset in finalized mode: {r}"),
+        }
+    }
+
+    assert_eq!(
+        node.connection_count(),
+        1,
+        "must not reconnect on head older than remembered window"
+    );
+    assert_eq!(
+        node.requests.count_method("chain_getBlockHash"),
+        1,
+        "must not make extra chain_getBlockHash RPCs for evicted heights"
+    );
+}

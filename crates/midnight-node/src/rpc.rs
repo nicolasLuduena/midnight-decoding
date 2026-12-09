@@ -522,7 +522,8 @@ impl Client {
                 continue;
             }
 
-            if let Some(error) = message.get("error") {
+            // `"error": null` is no error: the reply must then carry a result.
+            if let Some(error) = message.get("error").filter(|error| !error.is_null()) {
                 return Err(Error::Rejected {
                     method: method.to_owned(),
                     message: error
@@ -532,10 +533,14 @@ impl Client {
                 });
             }
 
-            return Ok(message
-                .get_mut("result")
-                .map(Value::take)
-                .unwrap_or_default());
+            // A reply must carry `result` (even when it is `null`) or
+            // `error`: reading a missing one as `null` would pass a malformed
+            // reply off as "no such block" or "no events".
+            return message.get_mut("result").map(Value::take).ok_or_else(|| {
+                Error::Shape(format!(
+                    "the node's answer to `{method}` has neither a result nor an error"
+                ))
+            });
         }
     }
 

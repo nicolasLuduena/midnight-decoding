@@ -2,7 +2,7 @@
 //!
 //! Available when the `ledger-9` feature is enabled.
 //!
-//! Decoding through this module runs on a dedicated 64 MiB stack thread.
+//! Decoding through this module runs on a pooled 64 MiB-stack decoder thread.
 //! User-transaction decoders enforce `max_transaction_size`, `max_nodes`, and
 //! `max_child_refs` (configurable via [`decode_transaction_with_limits`]).
 //! System-transaction decoders enforce `max_transaction_size` and, before
@@ -46,6 +46,7 @@ pub use midnight_zswap;
 
 use crate::LedgerVersion;
 use crate::read_system::v9::decode as decode_sys;
+use crate::v9::check_node_graph as check_tx;
 use crate::v9::decode as decode_tx;
 
 const LEDGER_VERSION: LedgerVersion = LedgerVersion::V9;

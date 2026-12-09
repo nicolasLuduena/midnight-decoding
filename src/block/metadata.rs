@@ -6,6 +6,8 @@
 //! of the runtime that built the block: it lists every type, and so says how
 //! to read the call an extrinsic makes, and the events the runtime recorded.
 
+use std::collections::BTreeMap;
+
 use frame_metadata::{META_RESERVED, RuntimeMetadata, RuntimeMetadataPrefixed};
 use parity_scale_codec::{Compact, Decode};
 use scale_info::{PortableRegistry, TypeDef, TypeDefPrimitive, form::PortableForm};
@@ -30,14 +32,22 @@ mod kind {
     pub const GENERAL: u8 = 0b0100_0000;
 }
 
+/// The transaction extension version a signed extrinsic of format 4 uses:
+/// format 4 carries no version byte, and metadata version 16 lists its
+/// extensions under version 0.
+const SIGNED_EXTENSION_VERSION: u8 = 0;
+
 /// The runtime metadata: the types a runtime reads and writes.
 #[derive(Debug)]
 pub struct Metadata {
     types: PortableRegistry,
     /// The runtime's call enum, which every extrinsic carries one of.
     call_type: u32,
-    /// What a signed extrinsic carries before its call.
+    /// What a signed extrinsic carries before its transaction extensions.
     signature: Signature,
+    /// The transaction extensions a signed or general extrinsic carries
+    /// before its call.
+    extensions: Extensions,
     /// The type of `System.Events`, the runtime events of a block, when the
     /// metadata lists it.
     events_type: Option<u32>,
@@ -46,13 +56,24 @@ pub struct Metadata {
     spec_version: Option<u32>,
 }
 
-/// The types of what a signed extrinsic carries before its call: who signed
-/// it, the signature, and the extra data of each signed extension.
+/// The types of what a signed extrinsic carries before its transaction
+/// extensions: who signed it, and the signature.
 #[derive(Debug)]
 struct Signature {
     address: u32,
     signature: u32,
-    extra: u32,
+}
+
+/// The types of the data of an extrinsic's transaction extensions.
+#[derive(Debug)]
+enum Extensions {
+    /// Metadata versions 14 and 15: the data of every signed extension, as
+    /// one type. These versions do not say which extension version that is,
+    /// so a general extrinsic cannot be read with them.
+    Unversioned(u32),
+    /// Metadata version 16: for each transaction extension version, the type
+    /// of each extension's data, in the order the extrinsic carries them.
+    ByVersion(BTreeMap<u8, Vec<u32>>),
 }
 
 /// What an extrinsic does: the pallet and call it names, and the call's
@@ -170,11 +191,7 @@ fn decode_value(
 ///
 /// The bytes are checked against [`bounds`] first, so that `scale-value`
 /// neither allocates for a length the bytes cannot hold nor nests deep enough
-/// to overflow the stack. A value nested deeper than [`INLINE_MAX_DEPTH`] is
-/// decoded on a scoped thread with a [`DEEP_DECODE_STACK`]-byte stack, so a
-/// small caller stack cannot overflow inside `scale-decode`. A panic in
-/// `decode`, inline or on that thread, is returned as
-/// [`DecodeError::Malformed`].
+/// to overflow the stack, then decoded as [`decode_contained`] describes.
 fn decode_value_with(
     types: &PortableRegistry,
     ty: u32,
@@ -183,10 +200,47 @@ fn decode_value_with(
 ) -> Result<Value<u32>, DecodeError> {
     let depth = bounds::check_with_depth(types, ty, input)?;
 
+    decode_contained(depth, input, |input| {
+        decode(input, ty, types).map_err(|error| DecodeError::Malformed(error.to_string()))
+    })
+}
+
+/// Reads a value of each of `tys`, one after another, from the start of
+/// `input`, and moves `input` past them, keeping none.
+///
+/// Like [`decode_value`], but all the values are checked against [`bounds`]
+/// as one, drawing from one set of budgets, and decoded in one go: inline,
+/// or all on one thread with a large stack.
+fn skip_values(
+    types: &PortableRegistry,
+    tys: &[u32],
+    input: &mut &[u8],
+) -> Result<(), DecodeError> {
+    let depth = bounds::check_all_with_depth(types, tys, input)?;
+
+    decode_contained(depth, input, |input| {
+        for (place, &ty) in tys.iter().enumerate() {
+            scale_value::scale::decode_as_type(input, ty, types)
+                .map_err(|error| DecodeError::Malformed(format!("value {place}: {error}")))?;
+        }
+        Ok(())
+    })
+}
+
+/// Runs `decode` on `input`, which [`bounds`] found nests values at most
+/// `depth` deep, and moves `input` to where `decode` left it.
+///
+/// Values nested deeper than [`INLINE_MAX_DEPTH`] are decoded on a scoped
+/// thread with a [`DEEP_DECODE_STACK`]-byte stack, so a small caller stack
+/// cannot overflow inside `scale-decode`. A panic in `decode`, inline or on
+/// that thread, is returned as [`DecodeError::Malformed`].
+fn decode_contained<T: Send>(
+    depth: usize,
+    input: &mut &[u8],
+    decode: impl FnOnce(&mut &[u8]) -> Result<T, DecodeError> + Send,
+) -> Result<T, DecodeError> {
     if depth <= INLINE_MAX_DEPTH {
-        return contain_panic("the SCALE value decoder", || {
-            decode(input, ty, types).map_err(|error| DecodeError::Malformed(error.to_string()))
-        });
+        return contain_panic("the SCALE value decoder", || decode(input));
     }
 
     let mut cursor = *input;
@@ -195,8 +249,7 @@ fn decode_value_with(
             .name("midnight-scale-decode".into())
             .stack_size(DEEP_DECODE_STACK)
             .spawn_scoped(scope, || {
-                let decoded = decode(&mut cursor, ty, types)
-                    .map_err(|error| DecodeError::Malformed(error.to_string()));
+                let decoded = decode(&mut cursor);
                 (decoded, cursor)
             })
             .map_err(|error| {
@@ -237,6 +290,48 @@ fn panic_reason(panic: &(dyn std::any::Any + Send)) -> String {
         .or_else(|| panic.downcast_ref::<String>().cloned())
         .map(|message| format!(": {message}"))
         .unwrap_or_default()
+}
+
+/// The error for runtime metadata of a version this crate does not read.
+fn unsupported_version(version: u32) -> DecodeError {
+    DecodeError::Malformed(format!(
+        "the runtime metadata is version {version}; only versions 14, 15 and 16 are supported"
+    ))
+}
+
+/// The type of each transaction extension's data, in order, for each
+/// transaction extension version metadata version 16 lists.
+///
+/// Fails with [`DecodeError::Malformed`] when a version names an extension
+/// the metadata does not list.
+fn extensions_by_version(
+    extrinsic: &frame_metadata::v16::ExtrinsicMetadata<PortableForm>,
+) -> Result<BTreeMap<u8, Vec<u32>>, DecodeError> {
+    extrinsic
+        .transaction_extensions_by_version
+        .iter()
+        .map(|(&version, indexes)| {
+            let types = indexes
+                .iter()
+                .map(|index| {
+                    usize::try_from(index.0)
+                        .ok()
+                        .and_then(|index| extrinsic.transaction_extensions.get(index))
+                        .map(|extension| extension.ty.id)
+                        .ok_or_else(|| {
+                            DecodeError::Malformed(format!(
+                                "transaction extension version {version} of the runtime metadata \
+                                 names extension {}, but the metadata lists {}",
+                                index.0,
+                                extrinsic.transaction_extensions.len()
+                            ))
+                        })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+
+            Ok((version, types))
+        })
+        .collect()
 }
 
 pub(super) fn unreadable(what: &str, error: impl std::fmt::Display) -> DecodeError {
@@ -280,7 +375,7 @@ pub(super) fn pallet_variant(value: &Value<u32>) -> Option<(&str, &str, &Composi
 impl Metadata {
     /// Decodes the SCALE runtime metadata bytes returned by `state_getMetadata`.
     ///
-    /// Metadata versions 14 and 15 are supported. The bytes must hold the
+    /// Metadata versions 14, 15 and 16 are supported. The bytes must hold the
     /// metadata and nothing after it. Fails with [`DecodeError::TooLarge`]
     /// when `bytes` is longer than [`super::DEFAULT_MAX_METADATA_SIZE`]; use
     /// [`Metadata::decode_with_max_size`] to choose the limit.
@@ -302,12 +397,9 @@ impl Metadata {
         }
 
         match bytes.get(4) {
-            Some(14 | 15) => {}
+            Some(14..=16) => {}
             Some(version) => {
-                return Err(DecodeError::Malformed(format!(
-                    "the runtime metadata is version {version}; only versions 14 and 15 are \
-                     supported"
-                )));
+                return Err(unsupported_version(u32::from(*version)));
             }
             None => {
                 return Err(DecodeError::Malformed(
@@ -345,8 +437,8 @@ impl Metadata {
                     signature: Signature {
                         address: type_param(&types, extrinsic, "Address")?,
                         signature: type_param(&types, extrinsic, "Signature")?,
-                        extra: type_param(&types, extrinsic, "Extra")?,
                     },
+                    extensions: Extensions::Unversioned(type_param(&types, extrinsic, "Extra")?),
                     types,
                 })
             }
@@ -360,15 +452,28 @@ impl Metadata {
                     signature: Signature {
                         address: metadata.extrinsic.address_ty.id,
                         signature: metadata.extrinsic.signature_ty.id,
-                        extra: metadata.extrinsic.extra_ty.id,
                     },
+                    extensions: Extensions::Unversioned(metadata.extrinsic.extra_ty.id),
                     types: metadata.types,
                 })
             }
-            other => Err(DecodeError::Malformed(format!(
-                "the runtime metadata is version {}; only versions 14 and 15 are supported",
-                other.version()
-            ))),
+            RuntimeMetadata::V16(metadata) => {
+                let spec_version = spec_version!(metadata);
+                let events_type = events_type!(metadata);
+                let extensions = extensions_by_version(&metadata.extrinsic)?;
+                Ok(Self {
+                    events_type,
+                    spec_version,
+                    call_type: metadata.extrinsic.call_ty.id,
+                    signature: Signature {
+                        address: metadata.extrinsic.address_ty.id,
+                        signature: metadata.extrinsic.signature_ty.id,
+                    },
+                    extensions: Extensions::ByVersion(extensions),
+                    types: metadata.types,
+                })
+            }
+            other => Err(unsupported_version(other.version())),
         }
     }
 
@@ -442,11 +547,25 @@ impl Metadata {
                 for (part, ty) in [
                     ("signer", self.signature.address),
                     ("signature", self.signature.signature),
-                    ("signed extensions", self.signature.extra),
                 ] {
                     self.value(&mut input, ty).map_err(|error| {
                         unreadable(&format!("cannot read an extrinsic's {part}"), error)
                     })?;
+                }
+
+                match &self.extensions {
+                    Extensions::Unversioned(extra) => {
+                        self.value(&mut input, *extra).map_err(|error| {
+                            unreadable("cannot read an extrinsic's signed extensions", error)
+                        })?;
+                    }
+                    Extensions::ByVersion(by_version) => {
+                        self.transaction_extensions(
+                            &mut input,
+                            by_version,
+                            SIGNED_EXTENSION_VERSION,
+                        )?;
+                    }
                 }
 
                 true
@@ -456,16 +575,29 @@ impl Metadata {
             // versions 14 and 15 list one set of extensions and do not say
             // which version it is, so its data cannot be read for sure.
             (kind::GENERAL, 5) => {
-                return Err(DecodeError::Malformed(
-                    "a general extrinsic, not supported yet: its transaction extensions \
-                     cannot be read with metadata version 14 or 15"
-                        .into(),
-                ));
+                let Extensions::ByVersion(by_version) = &self.extensions else {
+                    return Err(DecodeError::Malformed(
+                        "a general extrinsic, not supported yet: its transaction extensions \
+                         cannot be read with metadata version 14 or 15"
+                            .into(),
+                    ));
+                };
+
+                let (&version, rest) = input.split_first().ok_or_else(|| {
+                    DecodeError::Malformed(
+                        "a general extrinsic ends before its transaction extension version".into(),
+                    )
+                })?;
+                input = rest;
+
+                self.transaction_extensions(&mut input, by_version, version)?;
+
+                false
             }
             _ => {
                 return Err(DecodeError::Malformed(format!(
                     "an extrinsic starts with {first:#04x}, which is not a supported extrinsic \
-                     format: bare in format 4 or 5, or signed in format 4"
+                     format: bare in format 4 or 5, signed in format 4, or general in format 5"
                 )));
             }
         };
@@ -475,6 +607,34 @@ impl Metadata {
         Ok(Extrinsic {
             signed,
             call: self.call(call)?,
+        })
+    }
+
+    /// Reads the data of the transaction extensions of `version` from the
+    /// start of `input`, and moves `input` past them.
+    ///
+    /// The extensions are checked against [`bounds`] together, drawing from
+    /// one set of budgets, before any is decoded: metadata may list one
+    /// extension that takes no bytes many times over, and a fresh budget for
+    /// each would let a few bytes of extrinsic make values without end.
+    fn transaction_extensions(
+        &self,
+        input: &mut &[u8],
+        by_version: &BTreeMap<u8, Vec<u32>>,
+        version: u8,
+    ) -> Result<(), DecodeError> {
+        let types = by_version.get(&version).ok_or_else(|| {
+            DecodeError::Malformed(format!(
+                "an extrinsic's transaction extensions are version {version}, which the runtime \
+                 metadata does not list"
+            ))
+        })?;
+
+        skip_values(&self.types, types, input).map_err(|error| {
+            unreadable(
+                &format!("cannot read an extrinsic's transaction extensions of version {version}"),
+                error,
+            )
         })
     }
 
@@ -690,8 +850,8 @@ impl Metadata {
             signature: Signature {
                 address: call_type,
                 signature: call_type,
-                extra: call_type,
             },
+            extensions: Extensions::Unversioned(call_type),
             events_type,
             spec_version,
         }
@@ -709,12 +869,15 @@ pub(super) mod tests {
     use super::*;
     use crate::block::{Block, parse_hash};
 
+    /// The SCALE bytes of the Midnight preprod runtime metadata.
+    pub(in crate::block) fn preprod_metadata_bytes() -> Vec<u8> {
+        let text = include_str!("../../tests/fixtures/preprod_metadata.hex").trim();
+        hex::decode(text.strip_prefix("0x").unwrap_or(text)).unwrap()
+    }
+
     /// The metadata of the Midnight preprod runtime, spec version 2001100.
     pub(in crate::block) fn preprod_metadata() -> Metadata {
-        let hex_str = include_str!("../../tests/fixtures/preprod_metadata.hex");
-        let bytes = hex::decode(hex_str.trim().trim_start_matches("0x")).unwrap();
-
-        Metadata::decode(&bytes).unwrap()
+        Metadata::decode(&preprod_metadata_bytes()).unwrap()
     }
 
     /// The fixture entry of the preprod block at `height`.
@@ -731,13 +894,9 @@ pub(super) mod tests {
     /// The value of `System.Events` in the state of the preprod block at
     /// `height`, as a preprod node gives it.
     pub(in crate::block) fn preprod_events(height: u64) -> Vec<u8> {
-        hex::decode(
-            fixture(height)["events"]
-                .as_str()
-                .unwrap()
-                .trim_start_matches("0x"),
-        )
-        .unwrap()
+        let fixture = fixture(height);
+        let text = fixture["events"].as_str().unwrap();
+        hex::decode(text.strip_prefix("0x").unwrap_or(text)).unwrap()
     }
 
     /// The preprod block at `height`, as the chain stores it.
@@ -864,7 +1023,10 @@ pub(super) mod tests {
 
     fn signed_extensions() -> Vec<u8> {
         let metadata = preprod_metadata();
-        let extra = metadata.types.resolve(metadata.signature.extra).unwrap();
+        let Extensions::Unversioned(extra) = metadata.extensions else {
+            panic!("the preprod metadata is version 14");
+        };
+        let extra = metadata.types.resolve(extra).unwrap();
 
         let TypeDef::Tuple(extensions) = &extra.type_def else {
             panic!("the extra data is not a tuple: {:?}", extra.type_def);
@@ -1405,6 +1567,45 @@ mod panic_containment_tests {
         );
     }
 
+    fn decoder_panicking_with_its_thread_name(
+        _: &mut &[u8],
+        _: u32,
+        _: &PortableRegistry,
+    ) -> Result<Value<u32>, scale_value::scale::DecodeError> {
+        panic!("on thread {:?}", std::thread::current().name())
+    }
+
+    /// The panic message of [`decoder_panicking_with_its_thread_name`] on a
+    /// value `levels` deep, decoded from a thread named `caller`.
+    fn thread_decoding(levels: usize) -> String {
+        std::thread::Builder::new()
+            .name("caller".into())
+            .spawn(move || {
+                let (types, ty, bytes) = nest(levels);
+                let mut input = bytes.as_slice();
+                decode_value_with(
+                    &types,
+                    ty,
+                    &mut input,
+                    decoder_panicking_with_its_thread_name,
+                )
+                .unwrap_err()
+                .to_string()
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_shallow_value_is_decoded_on_the_caller_s_thread_and_a_deep_one_on_its_own() {
+        let shallow = thread_decoding(3);
+        assert!(shallow.contains("Some(\"caller\")"), "{shallow}");
+
+        let deep = thread_decoding(INLINE_MAX_DEPTH + 10);
+        assert!(deep.contains("Some(\"midnight-scale-decode\")"), "{deep}");
+    }
+
     #[test]
     fn a_value_read_inline_or_on_the_deep_stack_moves_input_past_it() {
         for levels in [3, INLINE_MAX_DEPTH + 10] {
@@ -1441,13 +1642,8 @@ mod panic_containment_tests {
 
 #[cfg(test)]
 mod hardening_tests {
-    use super::tests::preprod_metadata;
+    use super::tests::{preprod_metadata, preprod_metadata_bytes};
     use super::*;
-
-    fn preprod_metadata_bytes() -> Vec<u8> {
-        let hex_str = include_str!("../../tests/fixtures/preprod_metadata.hex");
-        hex::decode(hex_str.trim().trim_start_matches("0x")).unwrap()
-    }
 
     #[test]
     fn metadata_without_the_meta_magic_is_malformed() {
@@ -1464,7 +1660,7 @@ mod hardening_tests {
 
     #[test]
     fn metadata_of_an_unsupported_version_is_refused_before_it_is_decoded() {
-        for version in [13_u8, 16, 255] {
+        for version in [13_u8, 17, 255] {
             // The bytes after the version are not metadata of any version: a
             // decoder that read them would fail with a different error.
             let mut bytes = b"meta".to_vec();
@@ -1476,7 +1672,7 @@ mod hardening_tests {
             assert_eq!(
                 error,
                 DecodeError::Malformed(format!(
-                    "the runtime metadata is version {version}; only versions 14 and 15 are \
+                    "the runtime metadata is version {version}; only versions 14, 15 and 16 are \
                      supported"
                 )),
             );
