@@ -20,6 +20,8 @@ Only a test-author commit (`test(<id>): freeze acceptance tests` or `test(<id>):
 - `tests/typed_system/v9.rs`
 - `tests/block_limits.rs`
 - `tests/zero_sized_bounds.rs`
+- `tests/serde_manifest.rs`
+- `tests/serde_roundtrip.rs`
 
 ## Threat model and adversarial checks
 
