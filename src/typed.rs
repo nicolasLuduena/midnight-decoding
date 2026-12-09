@@ -19,7 +19,7 @@
 //!
 //! # Safety limits and caller responsibility
 //!
-//! Typed decode runs on the same dedicated 64 MiB stack thread as
+//! Typed decode runs on the same pooled 64 MiB-stack decoder thread as
 //! [`crate::read_transaction`] and [`crate::read_system_transaction`], turning
 //! upstream panics into [`crate::Error::LedgerFailed`] and thread spawn
 //! failures into [`crate::Error::Unavailable`].
@@ -60,16 +60,20 @@ pub use midnight_storage_core;
 use crate::{Error, PayloadKind, contained, tags};
 
 /// Runs a typed decode after enforcing `max_size`, validating that the
-/// serialization tag matches `expected`, and isolating execution on the
-/// dedicated 64 MiB reader stack.
-fn decode_inner<T: Send>(
+/// serialization tag matches `expected`, and running the raw-byte `precheck`
+/// inline, isolating the decode itself on the 64 MiB stack of a pooled
+/// decoder thread.
+fn decode_inner<T: Send + 'static>(
     bytes: &[u8],
     max_size: usize,
     expected: PayloadKind,
-    decode: impl FnOnce(&[u8]) -> Result<T, contained::ReadError> + Send,
+    precheck: impl FnOnce(&[u8]) -> Result<(), contained::ReadError>,
+    decode: impl FnOnce(&[u8]) -> Result<T, contained::ReadError> + Send + 'static,
 ) -> Result<T, Error> {
     tags::check_header(bytes, max_size, tags::ExpectedPayload::Exact(expected))?;
-    contained::run_contained(contained::READER_STACK, || decode(bytes))
+    contained::check_inline(|| precheck(bytes))?;
+    let bytes = bytes.to_vec();
+    contained::run_contained(contained::READER_STACK, move || decode(&bytes))
 }
 
 #[cfg(feature = "ledger-8")]
@@ -104,11 +108,14 @@ mod tests {
                 V9_SYS_TAG_BYTES,
             ),
         ] {
-            let err: Error =
-                decode_inner::<()>(bytes, DEFAULT_MAX_TRANSACTION_SIZE, expected, |_| {
-                    panic!("upstream typed boom")
-                })
-                .unwrap_err();
+            let err: Error = decode_inner::<()>(
+                bytes,
+                DEFAULT_MAX_TRANSACTION_SIZE,
+                expected,
+                |_| Ok(()),
+                |_| panic!("upstream typed boom"),
+            )
+            .unwrap_err();
 
             assert_eq!(
                 err,
@@ -125,6 +132,7 @@ mod tests {
             V9_TAG_BYTES,
             10,
             PayloadKind::Transaction(LedgerVersion::V9),
+            |_| unreachable!("oversized input must be refused before checking"),
             |_| unreachable!("oversized input must be refused before decoding"),
         )
         .unwrap_err();

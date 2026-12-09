@@ -122,7 +122,7 @@ impl read::NodeVisitor for WrittenOutVisitor {
 /// itself and places the root last, a single pass computes each node's
 /// written-out size from its children's sizes using a vector bounded by
 /// `limits.max_nodes`.
-fn check_node_graph(bytes: &[u8], limits: Limits) -> Result<(), ReadError> {
+pub(crate) fn check_node_graph(bytes: &[u8], limits: Limits) -> Result<(), ReadError> {
     let mut visitor = WrittenOutVisitor {
         written_out: Vec::new(),
         current_size: 1,
