@@ -10,7 +10,7 @@ Transaction bytes often come from untrusted peers. Because Midnight's format sto
 
 Dependencies stay opt-in. `inspect` builds with `--no-default-features` and pulls in zero upstream ledger crates. Single-version builds compile only the ledger version a network uses. SCALE block and runtime-event decoding sit behind the `block` feature, and async WebSocket RPC lives in the companion `midnight-node` crate.
 
-Differential tests compare real network fixtures field by field against upstream typed decoders, and property tests (`proptest`) mutate those fixtures on every run. Hostile-input tests wrap the global allocator to assert heap and wall-time ceilings on forged list lengths and DAG-amplification payloads. Manifest and compile-time tests check exact `=x.y.z` upstream pins and cross-version file symmetry. An extended verification suite adds `cargo-hack` feature-powerset runs, `cargo-public-api` snapshots, `cargo-mutants` mutation tests, and `libFuzzer` targets seeded from real transactions.
+Differential tests compare real network fixtures field by field against upstream typed decoders, and property tests (`proptest`) mutate those fixtures on every run. Hostile-input tests wrap the global allocator to assert heap and wall-time ceilings on forged list lengths, DAG-amplification payloads, and oversized or forged-length blocks, runtime metadata, and runtime events. Manifest and compile-time tests check exact `=x.y.z` upstream pins and cross-version file symmetry. CI checks `Cargo.lock` against the RustSec advisory database and fails on any drift from the `cargo-public-api` snapshot. An extended verification suite adds `cargo-hack` feature-powerset runs, `cargo-mutants` mutation tests, and `libFuzzer` targets for transactions, typed decoding, blocks, runtime metadata, runtime events, and transaction outcomes, seeded from real network fixtures.
 
 ## Features
 
@@ -260,6 +260,8 @@ Dispatch matches the full serialization tag between `midnight:` and the closing 
 
 Every upstream crate that defines a serialized ledger type is pinned to an exact version.
 
+The Ledger 8 and Ledger 9 pins are the versions in the `Cargo.lock` of [`midnight-node` tag `node-2.1.101`](https://github.com/midnightntwrk/midnight-node/releases/tag/node-2.1.101) (commit `86774edf8cc7`). According to Midnight's support matrix, that is the node release Mainnet and Preprod run. `midnight-ledger-v9` 1.0.2 serializes the same bytes as 1.0.1: its changes are in client-side transaction construction. It is not used because only the `node-2.1.200` pre-releases build it, and it would move `midnight-storage` and `midnight-transient-crypto` to 3.1.0, away from the node's versions. See [the pin audit](docs/audits/ledger-v9-pin.md).
+
 #### Shared crates (used by both `ledger-8` and `ledger-9`)
 
 | Crate | Version |
@@ -296,7 +298,7 @@ Every upstream crate that defines a serialized ledger type is pinned to an exact
 
 ## Blocks, runtime events, and outcomes (`block` feature)
 
-Enable the opt-in `block` feature to decode raw SCALE Midnight blocks and `System.Events` against V14/V15 runtime metadata, pick out Midnight user and system transactions, and settle each transaction's on-chain outcome (`Applied`, `PartlyApplied`, `Failed`, or `Unknown`):
+Enable the opt-in `block` feature to decode raw SCALE Midnight blocks and `System.Events` against V14/V15 runtime metadata, pick out Midnight user and system transactions, and settle each transaction's on-chain outcome (`Applied`, `PartlyApplied`, `Failed`, or `Unknown`, with which fallible segments the runtime events prove took effect or failed) and each system transaction's (`Applied`, `Failed`, or `Unknown`):
 
 ```rust,ignore
 use midnight_decoding::block::{Metadata, events_for_extrinsic, outcome, read_block};
@@ -311,6 +313,12 @@ fn decode_block(block_bytes: &[u8], metadata_bytes: &[u8], events_bytes: &[u8]) 
         let ext_events = events_for_extrinsic(&events, ext_idx);
         let settled = outcome::settle(tx.as_ref(), Ok(&ext_events));
         println!("extrinsic {ext_idx}: {:?}", settled.status);
+    }
+
+    for (ext_idx, _system_tx_bytes) in block.system_transactions() {
+        let ext_events = events_for_extrinsic(&events, ext_idx);
+        let status = outcome::settle_system(Ok(&ext_events));
+        println!("system extrinsic {ext_idx}: {status:?}");
     }
 }
 ```

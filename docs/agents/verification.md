@@ -13,6 +13,7 @@ Only a test-author commit (`test(<id>): freeze acceptance tests` or `test(<id>):
 - `tests/hostile_bounds.rs`
 - `crates/midnight-node/tests/hardening.rs`
 - `crates/midnight-node/tests/scripted_node.rs`
+- `crates/midnight-node/tests/trail_block_at.rs`
 - `crates/midnight-node/tests/ergonomics.rs`
 - `tests/typed_system/limits_shared.rs`
 - `tests/typed_system/shared.rs`
@@ -20,6 +21,13 @@ Only a test-author commit (`test(<id>): freeze acceptance tests` or `test(<id>):
 - `tests/typed_system/v9.rs`
 - `tests/block_limits.rs`
 - `tests/zero_sized_bounds.rs`
+- `tests/verification_gates.rs`
+- `tests/json_block_strictness.rs`
+- `crates/midnight-node/tests/rpc_strictness.rs`
+- `tests/node_pin_parity.rs`
+- `tests/outcome_segments.rs`
+- `tests/settle_system.rs`
+- `tests/timestamp_signed.rs`
 - `tests/worker_pool.rs`
 - `src/contained/pool_tests.rs`
 

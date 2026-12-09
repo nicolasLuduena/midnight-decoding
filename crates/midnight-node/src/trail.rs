@@ -101,8 +101,13 @@ impl Trail {
         self.blocks.contains(block)
     }
 
-    fn has_height(&self, height: u64) -> bool {
-        self.blocks.iter().any(|block| block.height == height)
+    /// Returns the remembered block at `height`, or `None` when the trail
+    /// holds no block at that height (above the last one, or dropped below the
+    /// lowest one kept). When the trail holds more than one block at
+    /// `height`, returns the newest, so that at the last height it agrees
+    /// with [`Trail::last`].
+    pub fn block_at(&self, height: u64) -> Option<BlockRef> {
+        self.newest_first().find(|block| block.height == height)
     }
 
     /// Classifies where `header` stands relative to this trail.
@@ -137,7 +142,7 @@ impl Trail {
     pub fn cannot_place(&self, head: &Header) -> bool {
         let not_past = self.last().is_some_and(|last| head.number <= last.height);
 
-        not_past && !self.has_height(head.number)
+        not_past && self.block_at(head.number).is_none()
     }
 
     /// Builds the [`TooDeep`] error for a fork whose lowest found block is
