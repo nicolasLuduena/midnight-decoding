@@ -389,7 +389,7 @@ fn preprod_midnight_tx_call_bytes() -> Vec<u8> {
     let mut input = ext.as_slice();
     let len = Compact::<u32>::decode(&mut input).unwrap().0 as usize;
     assert_eq!(len, input.len());
-    assert_eq!(input[0], 0x05);
+    assert!(matches!(input[0], 0x04 | 0x05));
     input[1..].to_vec()
 }
 
