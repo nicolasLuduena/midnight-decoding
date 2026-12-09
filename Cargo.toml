@@ -14,6 +14,7 @@ repository = "https://github.com/nicolasLuduena/midnight-decoding"
 
 [features]
 default = ["ledger-8", "ledger-9"]
+bech32 = ["dep:bech32"]
 block = [
     "dep:blake2b_simd",
     "dep:frame-metadata",
@@ -53,6 +54,7 @@ ledger-9 = [
 ]
 
 [dependencies]
+bech32 = { version = "0.11.1", optional = true, default-features = false, features = ["alloc"] }
 blake2b_simd = { version = "1", optional = true }
 frame-metadata = { version = "23.0.1", optional = true }
 hex = { version = "0.4", optional = true }
