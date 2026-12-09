@@ -43,8 +43,11 @@ pub struct Metadata {
     types: PortableRegistry,
     /// The runtime's call enum, which every extrinsic carries one of.
     call_type: u32,
-    /// What a signed extrinsic carries before its call.
+    /// What a signed extrinsic carries before its transaction extensions.
     signature: Signature,
+    /// The transaction extensions a signed or general extrinsic carries
+    /// before its call.
+    extensions: Extensions,
     /// The type of `System.Events`, the runtime events of a block, when the
     /// metadata lists it.
     events_type: Option<u32>,
@@ -53,13 +56,12 @@ pub struct Metadata {
     spec_version: Option<u32>,
 }
 
-/// The types of what a signed or general extrinsic carries before its call:
-/// who signed it, the signature, and the data of its transaction extensions.
+/// The types of what a signed extrinsic carries before its transaction
+/// extensions: who signed it, and the signature.
 #[derive(Debug)]
 struct Signature {
     address: u32,
     signature: u32,
-    extensions: Extensions,
 }
 
 /// The types of the data of an extrinsic's transaction extensions.
@@ -187,11 +189,7 @@ fn decode_value(
 ///
 /// The bytes are checked against [`bounds`] first, so that `scale-value`
 /// neither allocates for a length the bytes cannot hold nor nests deep enough
-/// to overflow the stack. A value nested deeper than [`INLINE_MAX_DEPTH`] is
-/// decoded on a scoped thread with a [`DEEP_DECODE_STACK`]-byte stack, so a
-/// small caller stack cannot overflow inside `scale-decode`. A panic in
-/// `decode`, inline or on that thread, is returned as
-/// [`DecodeError::Malformed`].
+/// to overflow the stack, then decoded as [`decode_contained`] describes.
 fn decode_value_with(
     types: &PortableRegistry,
     ty: u32,
@@ -200,10 +198,47 @@ fn decode_value_with(
 ) -> Result<Value<u32>, DecodeError> {
     let depth = bounds::check_with_depth(types, ty, input)?;
 
+    decode_contained(depth, input, |input| {
+        decode(input, ty, types).map_err(|error| DecodeError::Malformed(error.to_string()))
+    })
+}
+
+/// Reads a value of each of `tys`, one after another, from the start of
+/// `input`, and moves `input` past them, keeping none.
+///
+/// Like [`decode_value`], but all the values are checked against [`bounds`]
+/// as one, drawing from one set of budgets, and decoded in one go: inline,
+/// or all on one thread with a large stack.
+fn skip_values(
+    types: &PortableRegistry,
+    tys: &[u32],
+    input: &mut &[u8],
+) -> Result<(), DecodeError> {
+    let depth = bounds::check_all_with_depth(types, tys, input)?;
+
+    decode_contained(depth, input, |input| {
+        for (place, &ty) in tys.iter().enumerate() {
+            scale_value::scale::decode_as_type(input, ty, types)
+                .map_err(|error| DecodeError::Malformed(format!("value {place}: {error}")))?;
+        }
+        Ok(())
+    })
+}
+
+/// Runs `decode` on `input`, which [`bounds`] found nests values at most
+/// `depth` deep, and moves `input` to where `decode` left it.
+///
+/// Values nested deeper than [`INLINE_MAX_DEPTH`] are decoded on a scoped
+/// thread with a [`DEEP_DECODE_STACK`]-byte stack, so a small caller stack
+/// cannot overflow inside `scale-decode`. A panic in `decode`, inline or on
+/// that thread, is returned as [`DecodeError::Malformed`].
+fn decode_contained<T: Send>(
+    depth: usize,
+    input: &mut &[u8],
+    decode: impl FnOnce(&mut &[u8]) -> Result<T, DecodeError> + Send,
+) -> Result<T, DecodeError> {
     if depth <= INLINE_MAX_DEPTH {
-        return contain_panic("the SCALE value decoder", || {
-            decode(input, ty, types).map_err(|error| DecodeError::Malformed(error.to_string()))
-        });
+        return contain_panic("the SCALE value decoder", || decode(input));
     }
 
     let mut cursor = *input;
@@ -212,8 +247,7 @@ fn decode_value_with(
             .name("midnight-scale-decode".into())
             .stack_size(DEEP_DECODE_STACK)
             .spawn_scoped(scope, || {
-                let decoded = decode(&mut cursor, ty, types)
-                    .map_err(|error| DecodeError::Malformed(error.to_string()));
+                let decoded = decode(&mut cursor);
                 (decoded, cursor)
             })
             .map_err(|error| {
@@ -401,10 +435,8 @@ impl Metadata {
                     signature: Signature {
                         address: type_param(&types, extrinsic, "Address")?,
                         signature: type_param(&types, extrinsic, "Signature")?,
-                        extensions: Extensions::Unversioned(type_param(
-                            &types, extrinsic, "Extra",
-                        )?),
                     },
+                    extensions: Extensions::Unversioned(type_param(&types, extrinsic, "Extra")?),
                     types,
                 })
             }
@@ -418,8 +450,8 @@ impl Metadata {
                     signature: Signature {
                         address: metadata.extrinsic.address_ty.id,
                         signature: metadata.extrinsic.signature_ty.id,
-                        extensions: Extensions::Unversioned(metadata.extrinsic.extra_ty.id),
                     },
+                    extensions: Extensions::Unversioned(metadata.extrinsic.extra_ty.id),
                     types: metadata.types,
                 })
             }
@@ -434,8 +466,8 @@ impl Metadata {
                     signature: Signature {
                         address: metadata.extrinsic.address_ty.id,
                         signature: metadata.extrinsic.signature_ty.id,
-                        extensions: Extensions::ByVersion(extensions),
                     },
+                    extensions: Extensions::ByVersion(extensions),
                     types: metadata.types,
                 })
             }
@@ -519,7 +551,7 @@ impl Metadata {
                     })?;
                 }
 
-                match &self.signature.extensions {
+                match &self.extensions {
                     Extensions::Unversioned(extra) => {
                         self.value(&mut input, *extra).map_err(|error| {
                             unreadable("cannot read an extrinsic's signed extensions", error)
@@ -541,7 +573,7 @@ impl Metadata {
             // versions 14 and 15 list one set of extensions and do not say
             // which version it is, so its data cannot be read for sure.
             (kind::GENERAL, 5) => {
-                let Extensions::ByVersion(by_version) = &self.signature.extensions else {
+                let Extensions::ByVersion(by_version) = &self.extensions else {
                     return Err(DecodeError::Malformed(
                         "a general extrinsic, not supported yet: its transaction extensions \
                          cannot be read with metadata version 14 or 15"
@@ -563,7 +595,7 @@ impl Metadata {
             _ => {
                 return Err(DecodeError::Malformed(format!(
                     "an extrinsic starts with {first:#04x}, which is not a supported extrinsic \
-                     format: bare in format 4 or 5, or signed in format 4"
+                     format: bare in format 4 or 5, signed in format 4, or general in format 5"
                 )));
             }
         };
@@ -577,8 +609,12 @@ impl Metadata {
     }
 
     /// Reads the data of the transaction extensions of `version` from the
-    /// start of `input`, one extension at a time and each within [`bounds`],
-    /// and moves `input` past them.
+    /// start of `input`, and moves `input` past them.
+    ///
+    /// The extensions are checked against [`bounds`] together, drawing from
+    /// one set of budgets, before any is decoded: metadata may list one
+    /// extension that takes no bytes many times over, and a fresh budget for
+    /// each would let a few bytes of extrinsic make values without end.
     fn transaction_extensions(
         &self,
         input: &mut &[u8],
@@ -592,19 +628,12 @@ impl Metadata {
             ))
         })?;
 
-        for (place, &ty) in types.iter().enumerate() {
-            self.value(input, ty).map_err(|error| {
-                unreadable(
-                    &format!(
-                        "cannot read transaction extension {place} of version {version} of an \
-                         extrinsic"
-                    ),
-                    error,
-                )
-            })?;
-        }
-
-        Ok(())
+        skip_values(&self.types, types, input).map_err(|error| {
+            unreadable(
+                &format!("cannot read an extrinsic's transaction extensions of version {version}"),
+                error,
+            )
+        })
     }
 
     pub(super) fn events_type(&self) -> Option<u32> {
@@ -819,8 +848,8 @@ impl Metadata {
             signature: Signature {
                 address: call_type,
                 signature: call_type,
-                extensions: Extensions::Unversioned(call_type),
             },
+            extensions: Extensions::Unversioned(call_type),
             events_type,
             spec_version,
         }
@@ -993,7 +1022,7 @@ pub(super) mod tests {
 
     fn signed_extensions() -> Vec<u8> {
         let metadata = preprod_metadata();
-        let Extensions::Unversioned(extra) = metadata.signature.extensions else {
+        let Extensions::Unversioned(extra) = metadata.extensions else {
             panic!("the preprod metadata is version 14");
         };
         let extra = metadata.types.resolve(extra).unwrap();
