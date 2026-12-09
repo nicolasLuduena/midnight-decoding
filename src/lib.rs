@@ -250,7 +250,7 @@ pub enum Error {
     /// is not valid Bech32m (bad checksum, Bech32 instead of Bech32m, mixed
     /// case, invalid characters or padding), its human-readable part is not
     /// the expected `mn_<type>[_<network>]`, its payload has the wrong length,
-    /// or the [`Network`](crate::Network) carries an invalid custom network
+    /// or the `Network` (`bech32` feature) carries an invalid custom network
     /// identifier.
     ///
     /// The message describes the problem without echoing the input.
