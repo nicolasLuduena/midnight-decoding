@@ -567,16 +567,12 @@ proptest! {
         assert_encoded_secret_redacted(&format!("{encoded:?}"), encoded.as_str());
 
         let decoded = ViewingKey::from_bech32m(encoded.as_str(), &network).unwrap();
-        prop_assert_eq!(
-            decoded.to_bech32m(&network).unwrap().as_str(),
-            expected.as_str()
-        );
+        let decoded_encoded = decoded.to_bech32m(&network).unwrap();
+        prop_assert_eq!(decoded_encoded.as_str(), expected.as_str());
 
         let from_hex = ViewingKey::from_hex(&hex::encode(scalar)).unwrap();
-        prop_assert_eq!(
-            from_hex.to_bech32m(&network).unwrap().as_str(),
-            expected.as_str()
-        );
+        let from_hex_encoded = from_hex.to_bech32m(&network).unwrap();
+        prop_assert_eq!(from_hex_encoded.as_str(), expected.as_str());
     }
 
     #[test]

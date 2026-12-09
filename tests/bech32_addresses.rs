@@ -406,6 +406,15 @@ fn address_decoders_reject_bad_checksum_bech32_v1_mixed_case_and_malformed_strin
         "mixed-case shielded data",
     );
 
+    let replace_first_data_char = |s: &str, ch: char| {
+        let (hrp, data) = s.rsplit_once('1').expect("valid Bech32m has separator");
+        let mut chars = data.chars();
+        chars.next().expect("valid Bech32m has data");
+        let mutated = format!("{hrp}1{ch}{}", chars.as_str());
+        assert_ne!(mutated, s);
+        mutated
+    };
+
     // Leading/trailing whitespace, empty, missing separator, invalid charset chars.
     for garbage in [
         "".to_string(),
@@ -414,8 +423,9 @@ fn address_decoders_reject_bad_checksum_bech32_v1_mixed_case_and_malformed_strin
         format!(" {valid_unshielded}"),
         format!("{valid_unshielded} "),
         format!("{valid_unshielded}\n"),
-        valid_unshielded.replace('q', "b"),
-        valid_unshielded.replace('q', "o"),
+        replace_first_data_char(&valid_unshielded, 'b'),
+        replace_first_data_char(&valid_unshielded, 'o'),
+        replace_first_data_char(&valid_unshielded, 'i'),
     ] {
         assert_invalid_bech32(
             UnshieldedAddress::from_bech32m(&garbage, &Network::Mainnet),
