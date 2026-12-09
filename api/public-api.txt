@@ -127,6 +127,7 @@ impl core::marker::UnsafeUnpin for midnight_decoding::ContractEvents
 impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ContractEvents
 impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ContractEvents
 #[non_exhaustive] pub enum midnight_decoding::Error
+pub midnight_decoding::Error::InvalidBech32(alloc::string::String)
 pub midnight_decoding::Error::InvalidViewingKey
 pub midnight_decoding::Error::LedgerFailed(alloc::string::String)
 pub midnight_decoding::Error::LimitExceeded(alloc::string::String)
@@ -956,6 +957,7 @@ impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::UnshieldedOutpu
 pub struct midnight_decoding::ViewingKey
 impl midnight_decoding::ViewingKey
 pub fn midnight_decoding::ViewingKey::from_bytes([u8; 32]) -> core::result::Result<Self, midnight_decoding::Error>
+pub fn midnight_decoding::ViewingKey::from_hex(&str) -> core::result::Result<Self, midnight_decoding::Error>
 pub fn midnight_decoding::ViewingKey::match_transaction_for_owner(&self, &midnight_decoding::Transaction, [u8; 32]) -> core::result::Result<alloc::vec::Vec<midnight_decoding::DecryptedCoin>, midnight_decoding::Error>
 pub fn midnight_decoding::ViewingKey::match_transaction_unchecked(&self, &midnight_decoding::Transaction) -> core::result::Result<alloc::vec::Vec<midnight_decoding::DecryptedCoin>, midnight_decoding::Error>
 impl core::clone::Clone for midnight_decoding::ViewingKey

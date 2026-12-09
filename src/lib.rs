@@ -30,6 +30,12 @@
 //!   feature is enabled) finds the shielded outputs and transients of a read
 //!   [`Transaction`] that a 32-byte viewing key can decrypt, recovering each
 //!   coin's value, token type, and nonce across supported ledger versions.
+//!   `ViewingKey::from_hex` builds one from a 64-character hex string.
+//! - The opt-in `bech32` feature adds network-aware Midnight Bech32m helpers:
+//!   `Network`, `UnshieldedAddress` (`mn_addr`), `ShieldedAddress`
+//!   (`mn_shield-addr`), and, together with a ledger feature,
+//!   `ViewingKey::to_bech32m` and `ViewingKey::from_bech32m`
+//!   (`mn_shield-esk`). Without the feature no Bech32 dependency is built.
 
 #![warn(missing_docs)]
 #![cfg_attr(
@@ -51,6 +57,9 @@ pub mod block;
 #[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
 pub mod typed;
 
+#[cfg(feature = "bech32")]
+mod address;
+
 #[cfg(any(feature = "ledger-8", feature = "ledger-9", test))]
 mod contained;
 mod events;
@@ -69,6 +78,8 @@ mod version_symmetry;
 #[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
 mod viewing_key;
 
+#[cfg(feature = "bech32")]
+pub use address::{Network, ShieldedAddress, UnshieldedAddress};
 pub use events::{ContractEvent, ContractEvents, EventType};
 pub use limits::{
     DEFAULT_MAX_CHILD_REFS, DEFAULT_MAX_HASHED_BYTES, DEFAULT_MAX_INTENT_HASH_BYTES,
@@ -85,6 +96,8 @@ pub use system::{
     CNightGeneratesDustActionType, CNightGeneratesDustEvent, ShieldedOutputInstruction,
     SystemTransaction, SystemTransactionKind, UnshieldedOutputInstruction,
 };
+#[cfg(all(feature = "bech32", any(feature = "ledger-8", feature = "ledger-9")))]
+pub use viewing_key::EncodedViewingKey;
 #[cfg(any(feature = "ledger-8", feature = "ledger-9"))]
 pub use viewing_key::{DecryptedCoin, ShieldedCoinKind, ViewingKey};
 
@@ -228,10 +241,25 @@ pub enum Error {
     #[error("the transaction could not be read right now: {0}")]
     Unavailable(String),
 
-    /// The 32 bytes supplied to construct a viewing key are not a valid
-    /// encryption secret key.
+    /// A viewing key could not be built: the 32 bytes are not a valid
+    /// encryption secret key, the string given to `ViewingKey::from_hex` is
+    /// not exactly 64 hexadecimal digits after an optional `0x`, or the
+    /// string given to `ViewingKey::from_bech32m` (`bech32` feature) is not a
+    /// valid viewing key for the requested network. The error never echoes
+    /// the input.
     #[error("the viewing key bytes are not a valid encryption secret key")]
     InvalidViewingKey,
+
+    /// A Midnight Bech32m address could not be encoded or decoded: the string
+    /// is not valid Bech32m (bad checksum, Bech32 instead of Bech32m, mixed
+    /// case, invalid characters or padding), its human-readable part is not
+    /// the expected `mn_<type>[_<network>]`, its payload has the wrong length,
+    /// or the `Network` (`bech32` feature) carries an invalid custom network
+    /// identifier.
+    ///
+    /// The message describes the problem without echoing the input.
+    #[error("invalid Midnight Bech32m address: {0}")]
+    InvalidBech32(String),
 }
 
 impl Error {

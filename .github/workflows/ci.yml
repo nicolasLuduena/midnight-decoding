@@ -40,6 +40,10 @@ jobs:
             args: --no-default-features --features ledger-8
           - name: ledger-9
             args: --no-default-features --features ledger-9
+          - name: bech32
+            args: --no-default-features --features bech32
+          - name: default-bech32
+            args: --features bech32
           - name: default
             args: ""
           - name: all-features
@@ -71,6 +75,10 @@ jobs:
             args: --no-default-features --features ledger-8
           - name: ledger-9
             args: --no-default-features --features ledger-9
+          - name: bech32
+            args: --no-default-features --features bech32
+          - name: default-bech32
+            args: --features bech32
           - name: default
             args: ""
           - name: all-features

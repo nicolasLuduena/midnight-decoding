@@ -17,6 +17,7 @@ Differential tests compare real network fixtures field by field against upstream
 - `ledger-8` (enabled by default): decodes Ledger 8 transactions using the pinned upstream Ledger 8 crates.
 - `ledger-9` (enabled by default): decodes Ledger 9 transactions using the pinned upstream Ledger 9 crates.
 - `block` (opt-in): decodes SCALE Midnight blocks, Substrate V14/V15/V16 runtime metadata, runtime events (`System.Events`), and transaction execution outcomes (`midnight_decoding::block`). It stays off by default so transaction-only tools build without SCALE or metadata dependencies.
+- `bech32` (opt-in): network-aware Midnight Bech32m encoding and decoding for unshielded addresses, shielded addresses, and (with a ledger feature) viewing keys. Without it, no Bech32 dependency is built.
 - Single-version builds (`--no-default-features --features ledger-8` or `--no-default-features --features ledger-9`): compile in only the ledger version you need. Passing a transaction for a known version whose feature is off returns `Error::VersionNotCompiledIn(version)`.
 - `--no-default-features`: builds with no upstream Midnight ledger crates for tag inspection only.
 
@@ -181,7 +182,7 @@ fn show_system_transaction(bytes: &[u8]) -> Result<(), Error> {
 
 ### Viewing keys
 
-On top of Read, `ViewingKey` (available when at least one ledger feature is enabled) finds the shielded outputs and transients of a read `Transaction` that a 32-byte Zswap encryption secret key can decrypt. `ViewingKey::from_bytes` validates the key against the upstream representation so an invalid key is refused with `Error::InvalidViewingKey`. Dropping the key wipes its bytes, and `Debug` output redacts them.
+On top of Read, `ViewingKey` (available when at least one ledger feature is enabled) finds the shielded outputs and transients of a read `Transaction` that a 32-byte Zswap encryption secret key can decrypt. `ViewingKey::from_bytes` validates the key against the upstream representation so an invalid key is refused with `Error::InvalidViewingKey`. `ViewingKey::from_hex` takes the same 32 bytes as 64 hex digits (either case, with an optional single `0x`), decoding them into a buffer that is wiped on drop, and refuses anything else (`0X…`, `0x0x…`, whitespace, wrong length) with `Error::InvalidViewingKey`. Dropping the key wipes its bytes, and `Debug` output redacts them.
 
 Both matching methods dispatch to the upstream crates of `tx.ledger_version` and return a `DecryptedCoin` for each matched shielded output or transient, reporting its `offer` index, `position`, `kind` (`ShieldedCoinKind::Output` or `ShieldedCoinKind::Transient`), `value`, `token_type`, and `nonce`. Decryption runs inline on the caller's thread with each coin guarded separately against upstream panics. Coins without a ciphertext and ciphertexts that do not deserialize are skipped; an upstream panic stops matching and returns `Error::LedgerFailed`.
 
@@ -213,6 +214,24 @@ fn scan_shielded(
 
     Ok(())
 }
+```
+
+### Bech32m addresses and viewing keys (`bech32` feature)
+
+The opt-in `bech32` feature encodes and decodes the Bech32m strings Midnight wallets, explorers, and indexers exchange. The human-readable part is `mn_<type>` on Mainnet and `mn_<type>_<network>` on any other network, chosen with `Network::Mainnet`, `Network::Preprod`, `Network::Preview`, or `Network::Custom("devnet".into())` (lowercase letters, digits, and hyphens).
+
+- `UnshieldedAddress` (`mn_addr`, 32 bytes) and `ShieldedAddress` (`mn_shield-addr`, coin public key followed by encryption public key, 64 bytes) provide `to_bech32m(&network)` and `from_bech32m(&str, &network)`. Failures return `Error::InvalidBech32`.
+- With a ledger feature, `ViewingKey::to_bech32m(&network)` and `ViewingKey::from_bech32m(&str, &network)` handle `mn_shield-esk` viewing keys, whose payload is the ledger's SCALE compact big-integer encoding of the key. The encoded string comes back as an `EncodedViewingKey`, which is wiped on drop and redacted in `Debug`. Every decoding failure returns `Error::InvalidViewingKey` without echoing the input.
+
+Decoders take all-lowercase or all-uppercase strings, reject mixed case, Bech32 (non-m) checksums, a different network or credential type, and payloads of the wrong length, and check the encoding against the official Midnight wallet test vectors.
+
+```rust,ignore
+use midnight_decoding::{Network, UnshieldedAddress, ViewingKey};
+
+let address = UnshieldedAddress::from_bech32m("mn_addr_preprod1…", &Network::Preprod)?;
+let key = ViewingKey::from_bech32m("mn_shield-esk_preprod1…", &Network::Preprod)?;
+let encoded = key.to_bech32m(&Network::Preprod)?; // EncodedViewingKey, wiped on drop
+send_to_indexer(encoded.as_str());
 ```
 
 ## Typed
