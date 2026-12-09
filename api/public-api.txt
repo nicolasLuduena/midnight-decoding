@@ -1,4 +1,500 @@
 pub mod midnight_decoding
+pub mod midnight_decoding::block
+pub mod midnight_decoding::block::bounds
+pub const midnight_decoding::block::bounds::MAX_DEPTH: usize
+pub const midnight_decoding::block::bounds::MAX_EMPTY_VALUES: usize
+pub fn midnight_decoding::block::bounds::check(&scale_info::portable::PortableRegistry, u32, &[u8]) -> core::result::Result<(), midnight_decoding::block::DecodeError>
+pub const fn midnight_decoding::block::bounds::values_allowed(usize) -> usize
+pub mod midnight_decoding::block::outcome
+pub enum midnight_decoding::block::outcome::Status
+pub midnight_decoding::block::outcome::Status::Applied
+pub midnight_decoding::block::outcome::Status::Failed
+pub midnight_decoding::block::outcome::Status::PartlyApplied
+pub midnight_decoding::block::outcome::Status::Unknown(alloc::string::String)
+impl core::clone::Clone for midnight_decoding::block::outcome::Status
+pub fn midnight_decoding::block::outcome::Status::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::block::outcome::Status
+impl core::cmp::PartialEq for midnight_decoding::block::outcome::Status
+pub fn midnight_decoding::block::outcome::Status::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::block::outcome::Status
+pub fn midnight_decoding::block::outcome::Status::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::block::outcome::Status
+impl serde_core::ser::Serialize for midnight_decoding::block::outcome::Status
+pub fn midnight_decoding::block::outcome::Status::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::block::outcome::Status
+pub fn midnight_decoding::block::outcome::Status::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for midnight_decoding::block::outcome::Status
+impl core::marker::Freeze for midnight_decoding::block::outcome::Status
+impl core::marker::Move for midnight_decoding::block::outcome::Status
+impl core::marker::Send for midnight_decoding::block::outcome::Status
+impl core::marker::Sync for midnight_decoding::block::outcome::Status
+impl core::marker::Unpin for midnight_decoding::block::outcome::Status
+impl core::marker::UnsafeUnpin for midnight_decoding::block::outcome::Status
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::outcome::Status
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::outcome::Status
+pub enum midnight_decoding::block::outcome::SystemStatus
+pub midnight_decoding::block::outcome::SystemStatus::Applied
+pub midnight_decoding::block::outcome::SystemStatus::Failed
+pub midnight_decoding::block::outcome::SystemStatus::Unknown(alloc::string::String)
+impl core::clone::Clone for midnight_decoding::block::outcome::SystemStatus
+pub fn midnight_decoding::block::outcome::SystemStatus::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::block::outcome::SystemStatus
+impl core::cmp::PartialEq for midnight_decoding::block::outcome::SystemStatus
+pub fn midnight_decoding::block::outcome::SystemStatus::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::block::outcome::SystemStatus
+pub fn midnight_decoding::block::outcome::SystemStatus::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::block::outcome::SystemStatus
+impl serde_core::ser::Serialize for midnight_decoding::block::outcome::SystemStatus
+pub fn midnight_decoding::block::outcome::SystemStatus::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::block::outcome::SystemStatus
+pub fn midnight_decoding::block::outcome::SystemStatus::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for midnight_decoding::block::outcome::SystemStatus
+impl core::marker::Freeze for midnight_decoding::block::outcome::SystemStatus
+impl core::marker::Move for midnight_decoding::block::outcome::SystemStatus
+impl core::marker::Send for midnight_decoding::block::outcome::SystemStatus
+impl core::marker::Sync for midnight_decoding::block::outcome::SystemStatus
+impl core::marker::Unpin for midnight_decoding::block::outcome::SystemStatus
+impl core::marker::UnsafeUnpin for midnight_decoding::block::outcome::SystemStatus
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::outcome::SystemStatus
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::outcome::SystemStatus
+pub struct midnight_decoding::block::outcome::Outcome
+pub midnight_decoding::block::outcome::Outcome::contract_actions: alloc::vec::Vec<core::option::Option<bool>>
+pub midnight_decoding::block::outcome::Outcome::contract_events: alloc::vec::Vec<core::option::Option<bool>>
+pub midnight_decoding::block::outcome::Outcome::fallible_segments: alloc::collections::btree::map::BTreeMap<u16, core::option::Option<bool>>
+pub midnight_decoding::block::outcome::Outcome::reported_hash: core::option::Option<[u8; 32]>
+pub midnight_decoding::block::outcome::Outcome::shielded_offers: alloc::vec::Vec<core::option::Option<bool>>
+pub midnight_decoding::block::outcome::Outcome::status: midnight_decoding::block::outcome::Status
+pub midnight_decoding::block::outcome::Outcome::unshielded_inputs: alloc::vec::Vec<core::option::Option<bool>>
+pub midnight_decoding::block::outcome::Outcome::unshielded_outputs: alloc::vec::Vec<core::option::Option<bool>>
+impl midnight_decoding::block::outcome::Outcome
+pub fn midnight_decoding::block::outcome::Outcome::applied_segments(&self) -> alloc::vec::Vec<u16>
+pub fn midnight_decoding::block::outcome::Outcome::failed_segments(&self) -> alloc::vec::Vec<u16>
+pub fn midnight_decoding::block::outcome::Outcome::unsettled_segments(&self) -> alloc::vec::Vec<u16>
+impl core::clone::Clone for midnight_decoding::block::outcome::Outcome
+pub fn midnight_decoding::block::outcome::Outcome::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::block::outcome::Outcome
+impl core::cmp::PartialEq for midnight_decoding::block::outcome::Outcome
+pub fn midnight_decoding::block::outcome::Outcome::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::block::outcome::Outcome
+pub fn midnight_decoding::block::outcome::Outcome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::block::outcome::Outcome
+impl serde_core::ser::Serialize for midnight_decoding::block::outcome::Outcome
+pub fn midnight_decoding::block::outcome::Outcome::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::block::outcome::Outcome
+pub fn midnight_decoding::block::outcome::Outcome::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for midnight_decoding::block::outcome::Outcome
+impl core::marker::Freeze for midnight_decoding::block::outcome::Outcome
+impl core::marker::Move for midnight_decoding::block::outcome::Outcome
+impl core::marker::Send for midnight_decoding::block::outcome::Outcome
+impl core::marker::Sync for midnight_decoding::block::outcome::Outcome
+impl core::marker::Unpin for midnight_decoding::block::outcome::Outcome
+impl core::marker::UnsafeUnpin for midnight_decoding::block::outcome::Outcome
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::outcome::Outcome
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::outcome::Outcome
+pub const midnight_decoding::block::outcome::EXTRINSIC_FAILED: &str
+pub const midnight_decoding::block::outcome::EXTRINSIC_SUCCESS: &str
+pub const midnight_decoding::block::outcome::TX_APPLIED: &str
+pub const midnight_decoding::block::outcome::TX_PARTIAL_SUCCESS: &str
+pub const midnight_decoding::block::outcome::UNSHIELDED_TOKENS: &str
+pub fn midnight_decoding::block::outcome::settle(core::option::Option<&midnight_decoding::Transaction>, core::result::Result<&[&midnight_decoding::block::Event], &str>) -> midnight_decoding::block::outcome::Outcome
+pub fn midnight_decoding::block::outcome::settle_system(core::result::Result<&[&midnight_decoding::block::Event], &str>) -> midnight_decoding::block::outcome::SystemStatus
+#[non_exhaustive] pub enum midnight_decoding::block::DecodeError
+pub midnight_decoding::block::DecodeError::Malformed(alloc::string::String)
+pub midnight_decoding::block::DecodeError::RuntimeVersionMismatch
+pub midnight_decoding::block::DecodeError::RuntimeVersionMismatch::block: u32
+pub midnight_decoding::block::DecodeError::RuntimeVersionMismatch::metadata: u32
+pub midnight_decoding::block::DecodeError::TooLarge
+pub midnight_decoding::block::DecodeError::TooLarge::limit: usize
+pub midnight_decoding::block::DecodeError::TooLarge::size: usize
+impl core::clone::Clone for midnight_decoding::block::DecodeError
+pub fn midnight_decoding::block::DecodeError::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::block::DecodeError
+impl core::cmp::PartialEq for midnight_decoding::block::DecodeError
+pub fn midnight_decoding::block::DecodeError::eq(&self, &Self) -> bool
+impl core::error::Error for midnight_decoding::block::DecodeError
+impl core::fmt::Debug for midnight_decoding::block::DecodeError
+pub fn midnight_decoding::block::DecodeError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for midnight_decoding::block::DecodeError
+pub fn midnight_decoding::block::DecodeError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::block::DecodeError
+impl core::marker::Forget for midnight_decoding::block::DecodeError
+impl core::marker::Freeze for midnight_decoding::block::DecodeError
+impl core::marker::Move for midnight_decoding::block::DecodeError
+impl core::marker::Send for midnight_decoding::block::DecodeError
+impl core::marker::Sync for midnight_decoding::block::DecodeError
+impl core::marker::Unpin for midnight_decoding::block::DecodeError
+impl core::marker::UnsafeUnpin for midnight_decoding::block::DecodeError
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::DecodeError
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::DecodeError
+pub enum midnight_decoding::block::ExtrinsicPayload
+pub midnight_decoding::block::ExtrinsicPayload::Other
+pub midnight_decoding::block::ExtrinsicPayload::SystemTransaction(alloc::vec::Vec<u8>)
+pub midnight_decoding::block::ExtrinsicPayload::Transaction(alloc::vec::Vec<u8>)
+impl core::clone::Clone for midnight_decoding::block::ExtrinsicPayload
+pub fn midnight_decoding::block::ExtrinsicPayload::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::block::ExtrinsicPayload
+impl core::cmp::PartialEq for midnight_decoding::block::ExtrinsicPayload
+pub fn midnight_decoding::block::ExtrinsicPayload::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::block::ExtrinsicPayload
+pub fn midnight_decoding::block::ExtrinsicPayload::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::block::ExtrinsicPayload
+impl serde_core::ser::Serialize for midnight_decoding::block::ExtrinsicPayload
+pub fn midnight_decoding::block::ExtrinsicPayload::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::block::ExtrinsicPayload
+pub fn midnight_decoding::block::ExtrinsicPayload::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for midnight_decoding::block::ExtrinsicPayload
+impl core::marker::Freeze for midnight_decoding::block::ExtrinsicPayload
+impl core::marker::Move for midnight_decoding::block::ExtrinsicPayload
+impl core::marker::Send for midnight_decoding::block::ExtrinsicPayload
+impl core::marker::Sync for midnight_decoding::block::ExtrinsicPayload
+impl core::marker::Unpin for midnight_decoding::block::ExtrinsicPayload
+impl core::marker::UnsafeUnpin for midnight_decoding::block::ExtrinsicPayload
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::ExtrinsicPayload
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::ExtrinsicPayload
+pub enum midnight_decoding::block::Phase
+pub midnight_decoding::block::Phase::ApplyExtrinsic(u32)
+pub midnight_decoding::block::Phase::Finalization
+pub midnight_decoding::block::Phase::Initialization
+impl core::clone::Clone for midnight_decoding::block::Phase
+pub fn midnight_decoding::block::Phase::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::block::Phase
+impl core::cmp::PartialEq for midnight_decoding::block::Phase
+pub fn midnight_decoding::block::Phase::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::block::Phase
+pub fn midnight_decoding::block::Phase::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for midnight_decoding::block::Phase
+pub fn midnight_decoding::block::Phase::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for midnight_decoding::block::Phase
+impl core::marker::StructuralPartialEq for midnight_decoding::block::Phase
+impl serde_core::ser::Serialize for midnight_decoding::block::Phase
+pub fn midnight_decoding::block::Phase::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::block::Phase
+pub fn midnight_decoding::block::Phase::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for midnight_decoding::block::Phase
+impl core::marker::Freeze for midnight_decoding::block::Phase
+impl core::marker::Move for midnight_decoding::block::Phase
+impl core::marker::Send for midnight_decoding::block::Phase
+impl core::marker::Sync for midnight_decoding::block::Phase
+impl core::marker::Unpin for midnight_decoding::block::Phase
+impl core::marker::UnsafeUnpin for midnight_decoding::block::Phase
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::Phase
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::Phase
+pub struct midnight_decoding::block::Block
+pub midnight_decoding::block::Block::extrinsics: alloc::vec::Vec<alloc::vec::Vec<u8>>
+pub midnight_decoding::block::Block::header: midnight_decoding::block::Header
+impl midnight_decoding::block::Block
+pub fn midnight_decoding::block::Block::decode(&[u8]) -> core::result::Result<Self, midnight_decoding::block::DecodeError>
+pub fn midnight_decoding::block::Block::decode_with_max_size(&[u8], usize) -> core::result::Result<Self, midnight_decoding::block::DecodeError>
+pub fn midnight_decoding::block::Block::encode(&self) -> alloc::vec::Vec<u8>
+pub fn midnight_decoding::block::Block::from_json(&serde_json::value::Value) -> core::result::Result<Self, midnight_decoding::block::DecodeError>
+pub fn midnight_decoding::block::Block::hash(&self) -> midnight_decoding::block::Hash
+impl core::clone::Clone for midnight_decoding::block::Block
+pub fn midnight_decoding::block::Block::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::block::Block
+impl core::cmp::PartialEq for midnight_decoding::block::Block
+pub fn midnight_decoding::block::Block::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::block::Block
+pub fn midnight_decoding::block::Block::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::block::Block
+impl serde_core::ser::Serialize for midnight_decoding::block::Block
+pub fn midnight_decoding::block::Block::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::block::Block
+pub fn midnight_decoding::block::Block::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for midnight_decoding::block::Block
+impl core::marker::Freeze for midnight_decoding::block::Block
+impl core::marker::Move for midnight_decoding::block::Block
+impl core::marker::Send for midnight_decoding::block::Block
+impl core::marker::Sync for midnight_decoding::block::Block
+impl core::marker::Unpin for midnight_decoding::block::Block
+impl core::marker::UnsafeUnpin for midnight_decoding::block::Block
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::Block
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::Block
+#[non_exhaustive] pub struct midnight_decoding::block::BlockLimits
+pub midnight_decoding::block::BlockLimits::max_block_size: usize
+pub midnight_decoding::block::BlockLimits::max_events_size: usize
+pub midnight_decoding::block::BlockLimits::max_metadata_size: usize
+impl core::clone::Clone for midnight_decoding::block::BlockLimits
+pub fn midnight_decoding::block::BlockLimits::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::block::BlockLimits
+impl core::cmp::PartialEq for midnight_decoding::block::BlockLimits
+pub fn midnight_decoding::block::BlockLimits::eq(&self, &Self) -> bool
+impl core::default::Default for midnight_decoding::block::BlockLimits
+pub fn midnight_decoding::block::BlockLimits::default() -> Self
+impl core::fmt::Debug for midnight_decoding::block::BlockLimits
+pub fn midnight_decoding::block::BlockLimits::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for midnight_decoding::block::BlockLimits
+impl core::marker::StructuralPartialEq for midnight_decoding::block::BlockLimits
+impl core::marker::Forget for midnight_decoding::block::BlockLimits
+impl core::marker::Freeze for midnight_decoding::block::BlockLimits
+impl core::marker::Move for midnight_decoding::block::BlockLimits
+impl core::marker::Send for midnight_decoding::block::BlockLimits
+impl core::marker::Sync for midnight_decoding::block::BlockLimits
+impl core::marker::Unpin for midnight_decoding::block::BlockLimits
+impl core::marker::UnsafeUnpin for midnight_decoding::block::BlockLimits
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::BlockLimits
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::BlockLimits
+pub struct midnight_decoding::block::BlockRef
+pub midnight_decoding::block::BlockRef::hash: midnight_decoding::block::Hash
+pub midnight_decoding::block::BlockRef::height: u64
+impl core::clone::Clone for midnight_decoding::block::BlockRef
+pub fn midnight_decoding::block::BlockRef::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::block::BlockRef
+impl core::cmp::PartialEq for midnight_decoding::block::BlockRef
+pub fn midnight_decoding::block::BlockRef::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::block::BlockRef
+pub fn midnight_decoding::block::BlockRef::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for midnight_decoding::block::BlockRef
+pub fn midnight_decoding::block::BlockRef::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for midnight_decoding::block::BlockRef
+pub fn midnight_decoding::block::BlockRef::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for midnight_decoding::block::BlockRef
+impl core::marker::StructuralPartialEq for midnight_decoding::block::BlockRef
+impl serde_core::ser::Serialize for midnight_decoding::block::BlockRef
+pub fn midnight_decoding::block::BlockRef::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::block::BlockRef
+pub fn midnight_decoding::block::BlockRef::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for midnight_decoding::block::BlockRef
+impl core::marker::Freeze for midnight_decoding::block::BlockRef
+impl core::marker::Move for midnight_decoding::block::BlockRef
+impl core::marker::Send for midnight_decoding::block::BlockRef
+impl core::marker::Sync for midnight_decoding::block::BlockRef
+impl core::marker::Unpin for midnight_decoding::block::BlockRef
+impl core::marker::UnsafeUnpin for midnight_decoding::block::BlockRef
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::BlockRef
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::BlockRef
+pub struct midnight_decoding::block::Call
+pub midnight_decoding::block::Call::args: serde_json::map::Map<alloc::string::String, serde_json::value::Value>
+pub midnight_decoding::block::Call::name: alloc::string::String
+pub midnight_decoding::block::Call::pallet: alloc::string::String
+impl midnight_decoding::block::Call
+pub fn midnight_decoding::block::Call::is(&self, &str, &str) -> bool
+impl core::clone::Clone for midnight_decoding::block::Call
+pub fn midnight_decoding::block::Call::clone(&self) -> Self
+impl core::cmp::PartialEq for midnight_decoding::block::Call
+pub fn midnight_decoding::block::Call::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::block::Call
+pub fn midnight_decoding::block::Call::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::block::Call
+impl serde_core::ser::Serialize for midnight_decoding::block::Call
+pub fn midnight_decoding::block::Call::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::block::Call
+pub fn midnight_decoding::block::Call::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for midnight_decoding::block::Call
+impl core::marker::Freeze for midnight_decoding::block::Call
+impl core::marker::Move for midnight_decoding::block::Call
+impl core::marker::Send for midnight_decoding::block::Call
+impl core::marker::Sync for midnight_decoding::block::Call
+impl core::marker::Unpin for midnight_decoding::block::Call
+impl core::marker::UnsafeUnpin for midnight_decoding::block::Call
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::Call
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::Call
+pub struct midnight_decoding::block::DecodedBlock
+pub midnight_decoding::block::DecodedBlock::extrinsics: alloc::vec::Vec<midnight_decoding::block::DecodedExtrinsic>
+pub midnight_decoding::block::DecodedBlock::header: midnight_decoding::block::DecodedHeader
+impl midnight_decoding::block::DecodedBlock
+pub fn midnight_decoding::block::DecodedBlock::system_transactions(&self) -> impl core::iter::traits::iterator::Iterator<Item = (u32, &[u8])>
+pub fn midnight_decoding::block::DecodedBlock::transactions(&self) -> impl core::iter::traits::iterator::Iterator<Item = (u32, &[u8])>
+impl core::clone::Clone for midnight_decoding::block::DecodedBlock
+pub fn midnight_decoding::block::DecodedBlock::clone(&self) -> Self
+impl core::cmp::PartialEq for midnight_decoding::block::DecodedBlock
+pub fn midnight_decoding::block::DecodedBlock::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::block::DecodedBlock
+pub fn midnight_decoding::block::DecodedBlock::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::block::DecodedBlock
+impl serde_core::ser::Serialize for midnight_decoding::block::DecodedBlock
+pub fn midnight_decoding::block::DecodedBlock::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::block::DecodedBlock
+pub fn midnight_decoding::block::DecodedBlock::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for midnight_decoding::block::DecodedBlock
+impl core::marker::Freeze for midnight_decoding::block::DecodedBlock
+impl core::marker::Move for midnight_decoding::block::DecodedBlock
+impl core::marker::Send for midnight_decoding::block::DecodedBlock
+impl core::marker::Sync for midnight_decoding::block::DecodedBlock
+impl core::marker::Unpin for midnight_decoding::block::DecodedBlock
+impl core::marker::UnsafeUnpin for midnight_decoding::block::DecodedBlock
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::DecodedBlock
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::DecodedBlock
+pub struct midnight_decoding::block::DecodedExtrinsic
+pub midnight_decoding::block::DecodedExtrinsic::bytes: alloc::vec::Vec<u8>
+pub midnight_decoding::block::DecodedExtrinsic::call: midnight_decoding::block::Call
+pub midnight_decoding::block::DecodedExtrinsic::index: u32
+pub midnight_decoding::block::DecodedExtrinsic::payload: midnight_decoding::block::ExtrinsicPayload
+pub midnight_decoding::block::DecodedExtrinsic::signed: bool
+impl core::clone::Clone for midnight_decoding::block::DecodedExtrinsic
+pub fn midnight_decoding::block::DecodedExtrinsic::clone(&self) -> Self
+impl core::cmp::PartialEq for midnight_decoding::block::DecodedExtrinsic
+pub fn midnight_decoding::block::DecodedExtrinsic::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::block::DecodedExtrinsic
+pub fn midnight_decoding::block::DecodedExtrinsic::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::block::DecodedExtrinsic
+impl serde_core::ser::Serialize for midnight_decoding::block::DecodedExtrinsic
+pub fn midnight_decoding::block::DecodedExtrinsic::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::block::DecodedExtrinsic
+pub fn midnight_decoding::block::DecodedExtrinsic::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for midnight_decoding::block::DecodedExtrinsic
+impl core::marker::Freeze for midnight_decoding::block::DecodedExtrinsic
+impl core::marker::Move for midnight_decoding::block::DecodedExtrinsic
+impl core::marker::Send for midnight_decoding::block::DecodedExtrinsic
+impl core::marker::Sync for midnight_decoding::block::DecodedExtrinsic
+impl core::marker::Unpin for midnight_decoding::block::DecodedExtrinsic
+impl core::marker::UnsafeUnpin for midnight_decoding::block::DecodedExtrinsic
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::DecodedExtrinsic
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::DecodedExtrinsic
+pub struct midnight_decoding::block::DecodedHeader
+pub midnight_decoding::block::DecodedHeader::extrinsics_root: midnight_decoding::block::Hash
+pub midnight_decoding::block::DecodedHeader::hash: midnight_decoding::block::Hash
+pub midnight_decoding::block::DecodedHeader::height: u64
+pub midnight_decoding::block::DecodedHeader::parent_hash: midnight_decoding::block::Hash
+pub midnight_decoding::block::DecodedHeader::runtime_version: core::option::Option<u32>
+pub midnight_decoding::block::DecodedHeader::state_root: midnight_decoding::block::Hash
+pub midnight_decoding::block::DecodedHeader::timestamp: core::option::Option<u64>
+impl core::clone::Clone for midnight_decoding::block::DecodedHeader
+pub fn midnight_decoding::block::DecodedHeader::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::block::DecodedHeader
+impl core::cmp::PartialEq for midnight_decoding::block::DecodedHeader
+pub fn midnight_decoding::block::DecodedHeader::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::block::DecodedHeader
+pub fn midnight_decoding::block::DecodedHeader::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::block::DecodedHeader
+impl serde_core::ser::Serialize for midnight_decoding::block::DecodedHeader
+pub fn midnight_decoding::block::DecodedHeader::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::block::DecodedHeader
+pub fn midnight_decoding::block::DecodedHeader::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for midnight_decoding::block::DecodedHeader
+impl core::marker::Freeze for midnight_decoding::block::DecodedHeader
+impl core::marker::Move for midnight_decoding::block::DecodedHeader
+impl core::marker::Send for midnight_decoding::block::DecodedHeader
+impl core::marker::Sync for midnight_decoding::block::DecodedHeader
+impl core::marker::Unpin for midnight_decoding::block::DecodedHeader
+impl core::marker::UnsafeUnpin for midnight_decoding::block::DecodedHeader
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::DecodedHeader
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::DecodedHeader
+pub struct midnight_decoding::block::Event
+pub midnight_decoding::block::Event::fields: serde_json::map::Map<alloc::string::String, serde_json::value::Value>
+pub midnight_decoding::block::Event::name: alloc::string::String
+pub midnight_decoding::block::Event::pallet: alloc::string::String
+pub midnight_decoding::block::Event::phase: midnight_decoding::block::Phase
+pub midnight_decoding::block::Event::topics: alloc::vec::Vec<midnight_decoding::block::Hash>
+impl core::clone::Clone for midnight_decoding::block::Event
+pub fn midnight_decoding::block::Event::clone(&self) -> Self
+impl core::cmp::PartialEq for midnight_decoding::block::Event
+pub fn midnight_decoding::block::Event::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::block::Event
+pub fn midnight_decoding::block::Event::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::block::Event
+impl serde_core::ser::Serialize for midnight_decoding::block::Event
+pub fn midnight_decoding::block::Event::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::block::Event
+pub fn midnight_decoding::block::Event::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for midnight_decoding::block::Event
+impl core::marker::Freeze for midnight_decoding::block::Event
+impl core::marker::Move for midnight_decoding::block::Event
+impl core::marker::Send for midnight_decoding::block::Event
+impl core::marker::Sync for midnight_decoding::block::Event
+impl core::marker::Unpin for midnight_decoding::block::Event
+impl core::marker::UnsafeUnpin for midnight_decoding::block::Event
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::Event
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::Event
+pub struct midnight_decoding::block::Extrinsic
+pub midnight_decoding::block::Extrinsic::call: midnight_decoding::block::Call
+pub midnight_decoding::block::Extrinsic::signed: bool
+impl core::clone::Clone for midnight_decoding::block::Extrinsic
+pub fn midnight_decoding::block::Extrinsic::clone(&self) -> Self
+impl core::cmp::PartialEq for midnight_decoding::block::Extrinsic
+pub fn midnight_decoding::block::Extrinsic::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::block::Extrinsic
+pub fn midnight_decoding::block::Extrinsic::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::block::Extrinsic
+impl serde_core::ser::Serialize for midnight_decoding::block::Extrinsic
+pub fn midnight_decoding::block::Extrinsic::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::block::Extrinsic
+pub fn midnight_decoding::block::Extrinsic::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for midnight_decoding::block::Extrinsic
+impl core::marker::Freeze for midnight_decoding::block::Extrinsic
+impl core::marker::Move for midnight_decoding::block::Extrinsic
+impl core::marker::Send for midnight_decoding::block::Extrinsic
+impl core::marker::Sync for midnight_decoding::block::Extrinsic
+impl core::marker::Unpin for midnight_decoding::block::Extrinsic
+impl core::marker::UnsafeUnpin for midnight_decoding::block::Extrinsic
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::Extrinsic
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::Extrinsic
+pub struct midnight_decoding::block::Header
+pub midnight_decoding::block::Header::digest: alloc::vec::Vec<alloc::vec::Vec<u8>>
+pub midnight_decoding::block::Header::extrinsics_root: midnight_decoding::block::Hash
+pub midnight_decoding::block::Header::number: u64
+pub midnight_decoding::block::Header::parent_hash: midnight_decoding::block::Hash
+pub midnight_decoding::block::Header::state_root: midnight_decoding::block::Hash
+impl midnight_decoding::block::Header
+pub fn midnight_decoding::block::Header::block_ref(&self) -> midnight_decoding::block::BlockRef
+pub fn midnight_decoding::block::Header::built_on(&self) -> midnight_decoding::block::Hash
+pub fn midnight_decoding::block::Header::check_follows(&self, &midnight_decoding::block::BlockRef) -> core::result::Result<(), alloc::string::String>
+pub fn midnight_decoding::block::Header::encode(&self) -> alloc::vec::Vec<u8>
+pub fn midnight_decoding::block::Header::follows(&self, &midnight_decoding::block::BlockRef) -> bool
+pub fn midnight_decoding::block::Header::from_json(&serde_json::value::Value) -> core::result::Result<Self, midnight_decoding::block::DecodeError>
+pub fn midnight_decoding::block::Header::hash(&self) -> midnight_decoding::block::Hash
+pub fn midnight_decoding::block::Header::runtime_version(&self) -> core::option::Option<u32>
+impl core::clone::Clone for midnight_decoding::block::Header
+pub fn midnight_decoding::block::Header::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::block::Header
+impl core::cmp::PartialEq for midnight_decoding::block::Header
+pub fn midnight_decoding::block::Header::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::block::Header
+pub fn midnight_decoding::block::Header::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for midnight_decoding::block::Header
+impl serde_core::ser::Serialize for midnight_decoding::block::Header
+pub fn midnight_decoding::block::Header::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::block::Header
+pub fn midnight_decoding::block::Header::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Forget for midnight_decoding::block::Header
+impl core::marker::Freeze for midnight_decoding::block::Header
+impl core::marker::Move for midnight_decoding::block::Header
+impl core::marker::Send for midnight_decoding::block::Header
+impl core::marker::Sync for midnight_decoding::block::Header
+impl core::marker::Unpin for midnight_decoding::block::Header
+impl core::marker::UnsafeUnpin for midnight_decoding::block::Header
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::Header
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::Header
+pub struct midnight_decoding::block::Metadata
+impl midnight_decoding::block::Metadata
+pub fn midnight_decoding::block::Metadata::decode(&[u8]) -> core::result::Result<Self, midnight_decoding::block::DecodeError>
+pub fn midnight_decoding::block::Metadata::decode_block(&self, &[u8]) -> core::result::Result<midnight_decoding::block::DecodedBlock, midnight_decoding::block::DecodeError>
+pub fn midnight_decoding::block::Metadata::decode_with_max_size(&[u8], usize) -> core::result::Result<Self, midnight_decoding::block::DecodeError>
+pub fn midnight_decoding::block::Metadata::extrinsic(&self, &[u8]) -> core::result::Result<midnight_decoding::block::Extrinsic, midnight_decoding::block::DecodeError>
+pub fn midnight_decoding::block::Metadata::spec_version(&self) -> core::option::Option<u32>
+impl midnight_decoding::block::Metadata
+pub fn midnight_decoding::block::Metadata::events(&self, &[u8]) -> core::result::Result<alloc::vec::Vec<midnight_decoding::block::Event>, midnight_decoding::block::DecodeError>
+pub fn midnight_decoding::block::Metadata::events_with_max_size(&self, &[u8], usize) -> core::result::Result<alloc::vec::Vec<midnight_decoding::block::Event>, midnight_decoding::block::DecodeError>
+impl core::fmt::Debug for midnight_decoding::block::Metadata
+pub fn midnight_decoding::block::Metadata::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Forget for midnight_decoding::block::Metadata
+impl core::marker::Freeze for midnight_decoding::block::Metadata
+impl core::marker::Move for midnight_decoding::block::Metadata
+impl core::marker::Send for midnight_decoding::block::Metadata
+impl core::marker::Sync for midnight_decoding::block::Metadata
+impl core::marker::Unpin for midnight_decoding::block::Metadata
+impl core::marker::UnsafeUnpin for midnight_decoding::block::Metadata
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::block::Metadata
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::block::Metadata
+pub const midnight_decoding::block::DEFAULT_MAX_BLOCK_SIZE: usize
+pub const midnight_decoding::block::DEFAULT_MAX_EVENTS_SIZE: usize
+pub const midnight_decoding::block::DEFAULT_MAX_METADATA_SIZE: usize
+pub const midnight_decoding::block::MIDNIGHT_PALLET: &str
+pub const midnight_decoding::block::MIDNIGHT_SYSTEM_PALLET: &str
+pub const midnight_decoding::block::SYSTEM_PALLET: &str
+pub const midnight_decoding::block::SYSTEM_TRANSACTION_ARGUMENT: &str
+pub const midnight_decoding::block::SYSTEM_TRANSACTION_CALL: &str
+pub const midnight_decoding::block::TIMESTAMP_ARGUMENT: &str
+pub const midnight_decoding::block::TIMESTAMP_CALL: &str
+pub const midnight_decoding::block::TIMESTAMP_PALLET: &str
+pub const midnight_decoding::block::TRANSACTION_ARGUMENT: &str
+pub const midnight_decoding::block::TRANSACTION_CALL: &str
+pub fn midnight_decoding::block::events_for_extrinsic(&[midnight_decoding::block::Event], u32) -> alloc::vec::Vec<&midnight_decoding::block::Event>
+pub fn midnight_decoding::block::hex_hash(&midnight_decoding::block::Hash) -> alloc::string::String
+pub fn midnight_decoding::block::json_hash(&serde_json::value::Value) -> core::result::Result<midnight_decoding::block::Hash, midnight_decoding::block::DecodeError>
+pub fn midnight_decoding::block::parse_hash(&str) -> core::option::Option<midnight_decoding::block::Hash>
+pub fn midnight_decoding::block::read_block(&[u8], &midnight_decoding::block::Metadata) -> core::result::Result<midnight_decoding::block::DecodedBlock, midnight_decoding::block::DecodeError>
+pub fn midnight_decoding::block::read_block_with_limits(&[u8], &midnight_decoding::block::Metadata, midnight_decoding::block::BlockLimits) -> core::result::Result<midnight_decoding::block::DecodedBlock, midnight_decoding::block::DecodeError>
+pub type midnight_decoding::block::Hash = [u8; 32]
 pub mod midnight_decoding::typed
 pub use midnight_decoding::typed::midnight_base_crypto
 pub use midnight_decoding::typed::midnight_serialize
@@ -50,6 +546,10 @@ impl core::fmt::Debug for midnight_decoding::ActionKind
 pub fn midnight_decoding::ActionKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for midnight_decoding::ActionKind
 impl core::marker::StructuralPartialEq for midnight_decoding::ActionKind
+impl serde_core::ser::Serialize for midnight_decoding::ActionKind
+pub fn midnight_decoding::ActionKind::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::ActionKind
+pub fn midnight_decoding::ActionKind::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::ActionKind
 impl core::marker::Freeze for midnight_decoding::ActionKind
 impl core::marker::Move for midnight_decoding::ActionKind
@@ -73,6 +573,10 @@ impl core::hash::Hash for midnight_decoding::CNightGeneratesDustActionType
 pub fn midnight_decoding::CNightGeneratesDustActionType::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for midnight_decoding::CNightGeneratesDustActionType
 impl core::marker::StructuralPartialEq for midnight_decoding::CNightGeneratesDustActionType
+impl serde_core::ser::Serialize for midnight_decoding::CNightGeneratesDustActionType
+pub fn midnight_decoding::CNightGeneratesDustActionType::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::CNightGeneratesDustActionType
+pub fn midnight_decoding::CNightGeneratesDustActionType::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::CNightGeneratesDustActionType
 impl core::marker::Freeze for midnight_decoding::CNightGeneratesDustActionType
 impl core::marker::Move for midnight_decoding::CNightGeneratesDustActionType
@@ -94,6 +598,10 @@ impl core::fmt::Debug for midnight_decoding::ClaimKind
 pub fn midnight_decoding::ClaimKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for midnight_decoding::ClaimKind
 impl core::marker::StructuralPartialEq for midnight_decoding::ClaimKind
+impl serde_core::ser::Serialize for midnight_decoding::ClaimKind
+pub fn midnight_decoding::ClaimKind::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::ClaimKind
+pub fn midnight_decoding::ClaimKind::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::ClaimKind
 impl core::marker::Freeze for midnight_decoding::ClaimKind
 impl core::marker::Move for midnight_decoding::ClaimKind
@@ -117,6 +625,10 @@ pub fn midnight_decoding::ContractEvents::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::ContractEvents
 pub fn midnight_decoding::ContractEvents::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::ContractEvents
+impl serde_core::ser::Serialize for midnight_decoding::ContractEvents
+pub fn midnight_decoding::ContractEvents::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::ContractEvents
+pub fn midnight_decoding::ContractEvents::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::ContractEvents
 impl core::marker::Freeze for midnight_decoding::ContractEvents
 impl core::marker::Move for midnight_decoding::ContractEvents
@@ -184,6 +696,10 @@ impl core::fmt::Debug for midnight_decoding::EventType
 pub fn midnight_decoding::EventType::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for midnight_decoding::EventType
 impl core::marker::StructuralPartialEq for midnight_decoding::EventType
+impl serde_core::ser::Serialize for midnight_decoding::EventType
+pub fn midnight_decoding::EventType::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::EventType
+pub fn midnight_decoding::EventType::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::EventType
 impl core::marker::Freeze for midnight_decoding::EventType
 impl core::marker::Move for midnight_decoding::EventType
@@ -217,6 +733,10 @@ impl core::hash::Hash for midnight_decoding::LedgerVersion
 pub fn midnight_decoding::LedgerVersion::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for midnight_decoding::LedgerVersion
 impl core::marker::StructuralPartialEq for midnight_decoding::LedgerVersion
+impl serde_core::ser::Serialize for midnight_decoding::LedgerVersion
+pub fn midnight_decoding::LedgerVersion::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::LedgerVersion
+pub fn midnight_decoding::LedgerVersion::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::LedgerVersion
 impl core::marker::Freeze for midnight_decoding::LedgerVersion
 impl core::marker::Move for midnight_decoding::LedgerVersion
@@ -245,6 +765,10 @@ pub fn midnight_decoding::MaintenanceChange::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::MaintenanceChange
 pub fn midnight_decoding::MaintenanceChange::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::MaintenanceChange
+impl serde_core::ser::Serialize for midnight_decoding::MaintenanceChange
+pub fn midnight_decoding::MaintenanceChange::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::MaintenanceChange
+pub fn midnight_decoding::MaintenanceChange::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::MaintenanceChange
 impl core::marker::Freeze for midnight_decoding::MaintenanceChange
 impl core::marker::Move for midnight_decoding::MaintenanceChange
@@ -254,6 +778,32 @@ impl core::marker::Unpin for midnight_decoding::MaintenanceChange
 impl core::marker::UnsafeUnpin for midnight_decoding::MaintenanceChange
 impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::MaintenanceChange
 impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::MaintenanceChange
+#[non_exhaustive] pub enum midnight_decoding::Network
+pub midnight_decoding::Network::Custom(alloc::string::String)
+pub midnight_decoding::Network::Mainnet
+pub midnight_decoding::Network::Preprod
+pub midnight_decoding::Network::Preview
+impl midnight_decoding::Network
+pub fn midnight_decoding::Network::as_str(&self) -> core::option::Option<&str>
+impl core::clone::Clone for midnight_decoding::Network
+pub fn midnight_decoding::Network::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::Network
+impl core::cmp::PartialEq for midnight_decoding::Network
+pub fn midnight_decoding::Network::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::Network
+pub fn midnight_decoding::Network::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for midnight_decoding::Network
+pub fn midnight_decoding::Network::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::StructuralPartialEq for midnight_decoding::Network
+impl core::marker::Forget for midnight_decoding::Network
+impl core::marker::Freeze for midnight_decoding::Network
+impl core::marker::Move for midnight_decoding::Network
+impl core::marker::Send for midnight_decoding::Network
+impl core::marker::Sync for midnight_decoding::Network
+impl core::marker::Unpin for midnight_decoding::Network
+impl core::marker::UnsafeUnpin for midnight_decoding::Network
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::Network
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::Network
 pub enum midnight_decoding::Part
 pub midnight_decoding::Part::Fallible
 pub midnight_decoding::Part::Guaranteed
@@ -266,6 +816,10 @@ impl core::fmt::Debug for midnight_decoding::Part
 pub fn midnight_decoding::Part::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for midnight_decoding::Part
 impl core::marker::StructuralPartialEq for midnight_decoding::Part
+impl serde_core::ser::Serialize for midnight_decoding::Part
+pub fn midnight_decoding::Part::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::Part
+pub fn midnight_decoding::Part::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::Part
 impl core::marker::Freeze for midnight_decoding::Part
 impl core::marker::Move for midnight_decoding::Part
@@ -290,6 +844,10 @@ impl core::hash::Hash for midnight_decoding::PayloadKind
 pub fn midnight_decoding::PayloadKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for midnight_decoding::PayloadKind
 impl core::marker::StructuralPartialEq for midnight_decoding::PayloadKind
+impl serde_core::ser::Serialize for midnight_decoding::PayloadKind
+pub fn midnight_decoding::PayloadKind::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::PayloadKind
+pub fn midnight_decoding::PayloadKind::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::PayloadKind
 impl core::marker::Freeze for midnight_decoding::PayloadKind
 impl core::marker::Move for midnight_decoding::PayloadKind
@@ -313,6 +871,10 @@ impl core::hash::Hash for midnight_decoding::ShieldedCoinKind
 pub fn midnight_decoding::ShieldedCoinKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for midnight_decoding::ShieldedCoinKind
 impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedCoinKind
+impl serde_core::ser::Serialize for midnight_decoding::ShieldedCoinKind
+pub fn midnight_decoding::ShieldedCoinKind::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::ShieldedCoinKind
+pub fn midnight_decoding::ShieldedCoinKind::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::ShieldedCoinKind
 impl core::marker::Freeze for midnight_decoding::ShieldedCoinKind
 impl core::marker::Move for midnight_decoding::ShieldedCoinKind
@@ -357,6 +919,10 @@ pub fn midnight_decoding::SystemTransactionKind::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::SystemTransactionKind
 pub fn midnight_decoding::SystemTransactionKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::SystemTransactionKind
+impl serde_core::ser::Serialize for midnight_decoding::SystemTransactionKind
+pub fn midnight_decoding::SystemTransactionKind::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::SystemTransactionKind
+pub fn midnight_decoding::SystemTransactionKind::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::SystemTransactionKind
 impl core::marker::Freeze for midnight_decoding::SystemTransactionKind
 impl core::marker::Move for midnight_decoding::SystemTransactionKind
@@ -383,6 +949,10 @@ impl core::hash::Hash for midnight_decoding::TransactionIdentifier
 pub fn midnight_decoding::TransactionIdentifier::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for midnight_decoding::TransactionIdentifier
 impl core::marker::StructuralPartialEq for midnight_decoding::TransactionIdentifier
+impl serde_core::ser::Serialize for midnight_decoding::TransactionIdentifier
+pub fn midnight_decoding::TransactionIdentifier::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::TransactionIdentifier
+pub fn midnight_decoding::TransactionIdentifier::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::TransactionIdentifier
 impl core::marker::Freeze for midnight_decoding::TransactionIdentifier
 impl core::marker::Move for midnight_decoding::TransactionIdentifier
@@ -403,6 +973,10 @@ pub fn midnight_decoding::TransactionKind::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::TransactionKind
 pub fn midnight_decoding::TransactionKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::TransactionKind
+impl serde_core::ser::Serialize for midnight_decoding::TransactionKind
+pub fn midnight_decoding::TransactionKind::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::TransactionKind
+pub fn midnight_decoding::TransactionKind::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::TransactionKind
 impl core::marker::Freeze for midnight_decoding::TransactionKind
 impl core::marker::Move for midnight_decoding::TransactionKind
@@ -426,6 +1000,10 @@ pub fn midnight_decoding::CNightGeneratesDustEvent::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::CNightGeneratesDustEvent
 pub fn midnight_decoding::CNightGeneratesDustEvent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::CNightGeneratesDustEvent
+impl serde_core::ser::Serialize for midnight_decoding::CNightGeneratesDustEvent
+pub fn midnight_decoding::CNightGeneratesDustEvent::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::CNightGeneratesDustEvent
+pub fn midnight_decoding::CNightGeneratesDustEvent::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::CNightGeneratesDustEvent
 impl core::marker::Freeze for midnight_decoding::CNightGeneratesDustEvent
 impl core::marker::Move for midnight_decoding::CNightGeneratesDustEvent
@@ -447,6 +1025,10 @@ pub fn midnight_decoding::Claim::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::Claim
 pub fn midnight_decoding::Claim::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::Claim
+impl serde_core::ser::Serialize for midnight_decoding::Claim
+pub fn midnight_decoding::Claim::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::Claim
+pub fn midnight_decoding::Claim::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::Claim
 impl core::marker::Freeze for midnight_decoding::Claim
 impl core::marker::Move for midnight_decoding::Claim
@@ -473,6 +1055,10 @@ pub fn midnight_decoding::ContractAction::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::ContractAction
 pub fn midnight_decoding::ContractAction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::ContractAction
+impl serde_core::ser::Serialize for midnight_decoding::ContractAction
+pub fn midnight_decoding::ContractAction::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::ContractAction
+pub fn midnight_decoding::ContractAction::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::ContractAction
 impl core::marker::Freeze for midnight_decoding::ContractAction
 impl core::marker::Move for midnight_decoding::ContractAction
@@ -499,6 +1085,10 @@ pub fn midnight_decoding::ContractEvent::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::ContractEvent
 pub fn midnight_decoding::ContractEvent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::ContractEvent
+impl serde_core::ser::Serialize for midnight_decoding::ContractEvent
+pub fn midnight_decoding::ContractEvent::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::ContractEvent
+pub fn midnight_decoding::ContractEvent::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::ContractEvent
 impl core::marker::Freeze for midnight_decoding::ContractEvent
 impl core::marker::Move for midnight_decoding::ContractEvent
@@ -523,6 +1113,10 @@ pub fn midnight_decoding::DecryptedCoin::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::DecryptedCoin
 pub fn midnight_decoding::DecryptedCoin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::DecryptedCoin
+impl serde_core::ser::Serialize for midnight_decoding::DecryptedCoin
+pub fn midnight_decoding::DecryptedCoin::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::DecryptedCoin
+pub fn midnight_decoding::DecryptedCoin::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::DecryptedCoin
 impl core::marker::Freeze for midnight_decoding::DecryptedCoin
 impl core::marker::Move for midnight_decoding::DecryptedCoin
@@ -550,6 +1144,10 @@ pub fn midnight_decoding::DustActions::default() -> Self
 impl core::fmt::Debug for midnight_decoding::DustActions
 pub fn midnight_decoding::DustActions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::DustActions
+impl serde_core::ser::Serialize for midnight_decoding::DustActions
+pub fn midnight_decoding::DustActions::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::DustActions
+pub fn midnight_decoding::DustActions::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::DustActions
 impl core::marker::Freeze for midnight_decoding::DustActions
 impl core::marker::Move for midnight_decoding::DustActions
@@ -573,6 +1171,10 @@ pub fn midnight_decoding::DustRegistration::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::DustRegistration
 pub fn midnight_decoding::DustRegistration::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::DustRegistration
+impl serde_core::ser::Serialize for midnight_decoding::DustRegistration
+pub fn midnight_decoding::DustRegistration::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::DustRegistration
+pub fn midnight_decoding::DustRegistration::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::DustRegistration
 impl core::marker::Freeze for midnight_decoding::DustRegistration
 impl core::marker::Move for midnight_decoding::DustRegistration
@@ -596,6 +1198,10 @@ pub fn midnight_decoding::DustSpend::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::DustSpend
 pub fn midnight_decoding::DustSpend::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::DustSpend
+impl serde_core::ser::Serialize for midnight_decoding::DustSpend
+pub fn midnight_decoding::DustSpend::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::DustSpend
+pub fn midnight_decoding::DustSpend::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::DustSpend
 impl core::marker::Freeze for midnight_decoding::DustSpend
 impl core::marker::Move for midnight_decoding::DustSpend
@@ -605,6 +1211,25 @@ impl core::marker::Unpin for midnight_decoding::DustSpend
 impl core::marker::UnsafeUnpin for midnight_decoding::DustSpend
 impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::DustSpend
 impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::DustSpend
+pub struct midnight_decoding::EncodedViewingKey(_)
+impl midnight_decoding::EncodedViewingKey
+pub fn midnight_decoding::EncodedViewingKey::as_str(&self) -> &str
+impl core::convert::AsRef<str> for midnight_decoding::EncodedViewingKey
+pub fn midnight_decoding::EncodedViewingKey::as_ref(&self) -> &str
+impl core::fmt::Debug for midnight_decoding::EncodedViewingKey
+pub fn midnight_decoding::EncodedViewingKey::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::ops::deref::Deref for midnight_decoding::EncodedViewingKey
+pub type midnight_decoding::EncodedViewingKey::Target = str
+pub fn midnight_decoding::EncodedViewingKey::deref(&self) -> &str
+impl core::marker::Forget for midnight_decoding::EncodedViewingKey
+impl core::marker::Freeze for midnight_decoding::EncodedViewingKey
+impl core::marker::Move for midnight_decoding::EncodedViewingKey
+impl core::marker::Send for midnight_decoding::EncodedViewingKey
+impl core::marker::Sync for midnight_decoding::EncodedViewingKey
+impl core::marker::Unpin for midnight_decoding::EncodedViewingKey
+impl core::marker::UnsafeUnpin for midnight_decoding::EncodedViewingKey
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::EncodedViewingKey
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::EncodedViewingKey
 pub struct midnight_decoding::Inspection
 pub midnight_decoding::Inspection::hash: [u8; 32]
 pub midnight_decoding::Inspection::kind: midnight_decoding::PayloadKind
@@ -619,6 +1244,10 @@ pub fn midnight_decoding::Inspection::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::Inspection
 pub fn midnight_decoding::Inspection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::Inspection
+impl serde_core::ser::Serialize for midnight_decoding::Inspection
+pub fn midnight_decoding::Inspection::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::Inspection
+pub fn midnight_decoding::Inspection::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::Inspection
 impl core::marker::Freeze for midnight_decoding::Inspection
 impl core::marker::Move for midnight_decoding::Inspection
@@ -640,6 +1269,10 @@ pub fn midnight_decoding::Intent::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::Intent
 pub fn midnight_decoding::Intent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::Intent
+impl serde_core::ser::Serialize for midnight_decoding::Intent
+pub fn midnight_decoding::Intent::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::Intent
+pub fn midnight_decoding::Intent::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::Intent
 impl core::marker::Freeze for midnight_decoding::Intent
 impl core::marker::Move for midnight_decoding::Intent
@@ -670,6 +1303,10 @@ impl core::fmt::Debug for midnight_decoding::Limits
 pub fn midnight_decoding::Limits::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for midnight_decoding::Limits
 impl core::marker::StructuralPartialEq for midnight_decoding::Limits
+impl serde_core::ser::Serialize for midnight_decoding::Limits
+pub fn midnight_decoding::Limits::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::Limits
+pub fn midnight_decoding::Limits::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::Limits
 impl core::marker::Freeze for midnight_decoding::Limits
 impl core::marker::Move for midnight_decoding::Limits
@@ -690,6 +1327,10 @@ pub fn midnight_decoding::MaintenanceUpdate::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::MaintenanceUpdate
 pub fn midnight_decoding::MaintenanceUpdate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::MaintenanceUpdate
+impl serde_core::ser::Serialize for midnight_decoding::MaintenanceUpdate
+pub fn midnight_decoding::MaintenanceUpdate::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::MaintenanceUpdate
+pub fn midnight_decoding::MaintenanceUpdate::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::MaintenanceUpdate
 impl core::marker::Freeze for midnight_decoding::MaintenanceUpdate
 impl core::marker::Move for midnight_decoding::MaintenanceUpdate
@@ -699,6 +1340,34 @@ impl core::marker::Unpin for midnight_decoding::MaintenanceUpdate
 impl core::marker::UnsafeUnpin for midnight_decoding::MaintenanceUpdate
 impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::MaintenanceUpdate
 impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::MaintenanceUpdate
+pub struct midnight_decoding::ShieldedAddress
+pub midnight_decoding::ShieldedAddress::coin_public_key: [u8; 32]
+pub midnight_decoding::ShieldedAddress::encryption_public_key: [u8; 32]
+impl midnight_decoding::ShieldedAddress
+pub fn midnight_decoding::ShieldedAddress::from_bech32m(&str, &midnight_decoding::Network) -> core::result::Result<Self, midnight_decoding::Error>
+pub fn midnight_decoding::ShieldedAddress::from_bytes([u8; 64]) -> Self
+pub fn midnight_decoding::ShieldedAddress::to_bech32m(&self, &midnight_decoding::Network) -> core::result::Result<alloc::string::String, midnight_decoding::Error>
+pub fn midnight_decoding::ShieldedAddress::to_bytes(&self) -> [u8; 64]
+impl core::clone::Clone for midnight_decoding::ShieldedAddress
+pub fn midnight_decoding::ShieldedAddress::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::ShieldedAddress
+impl core::cmp::PartialEq for midnight_decoding::ShieldedAddress
+pub fn midnight_decoding::ShieldedAddress::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::ShieldedAddress
+pub fn midnight_decoding::ShieldedAddress::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for midnight_decoding::ShieldedAddress
+pub fn midnight_decoding::ShieldedAddress::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for midnight_decoding::ShieldedAddress
+impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedAddress
+impl core::marker::Forget for midnight_decoding::ShieldedAddress
+impl core::marker::Freeze for midnight_decoding::ShieldedAddress
+impl core::marker::Move for midnight_decoding::ShieldedAddress
+impl core::marker::Send for midnight_decoding::ShieldedAddress
+impl core::marker::Sync for midnight_decoding::ShieldedAddress
+impl core::marker::Unpin for midnight_decoding::ShieldedAddress
+impl core::marker::UnsafeUnpin for midnight_decoding::ShieldedAddress
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::ShieldedAddress
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::ShieldedAddress
 pub struct midnight_decoding::ShieldedDelta
 pub midnight_decoding::ShieldedDelta::token_type: [u8; 32]
 pub midnight_decoding::ShieldedDelta::value: i128
@@ -710,6 +1379,10 @@ pub fn midnight_decoding::ShieldedDelta::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::ShieldedDelta
 pub fn midnight_decoding::ShieldedDelta::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedDelta
+impl serde_core::ser::Serialize for midnight_decoding::ShieldedDelta
+pub fn midnight_decoding::ShieldedDelta::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::ShieldedDelta
+pub fn midnight_decoding::ShieldedDelta::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::ShieldedDelta
 impl core::marker::Freeze for midnight_decoding::ShieldedDelta
 impl core::marker::Move for midnight_decoding::ShieldedDelta
@@ -730,6 +1403,10 @@ pub fn midnight_decoding::ShieldedInput::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::ShieldedInput
 pub fn midnight_decoding::ShieldedInput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedInput
+impl serde_core::ser::Serialize for midnight_decoding::ShieldedInput
+pub fn midnight_decoding::ShieldedInput::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::ShieldedInput
+pub fn midnight_decoding::ShieldedInput::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::ShieldedInput
 impl core::marker::Freeze for midnight_decoding::ShieldedInput
 impl core::marker::Move for midnight_decoding::ShieldedInput
@@ -758,6 +1435,10 @@ pub fn midnight_decoding::ShieldedOffer::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::ShieldedOffer
 pub fn midnight_decoding::ShieldedOffer::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedOffer
+impl serde_core::ser::Serialize for midnight_decoding::ShieldedOffer
+pub fn midnight_decoding::ShieldedOffer::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::ShieldedOffer
+pub fn midnight_decoding::ShieldedOffer::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::ShieldedOffer
 impl core::marker::Freeze for midnight_decoding::ShieldedOffer
 impl core::marker::Move for midnight_decoding::ShieldedOffer
@@ -779,6 +1460,10 @@ pub fn midnight_decoding::ShieldedOutput::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::ShieldedOutput
 pub fn midnight_decoding::ShieldedOutput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedOutput
+impl serde_core::ser::Serialize for midnight_decoding::ShieldedOutput
+pub fn midnight_decoding::ShieldedOutput::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::ShieldedOutput
+pub fn midnight_decoding::ShieldedOutput::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::ShieldedOutput
 impl core::marker::Freeze for midnight_decoding::ShieldedOutput
 impl core::marker::Move for midnight_decoding::ShieldedOutput
@@ -799,6 +1484,10 @@ pub fn midnight_decoding::ShieldedOutputInstruction::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::ShieldedOutputInstruction
 pub fn midnight_decoding::ShieldedOutputInstruction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedOutputInstruction
+impl serde_core::ser::Serialize for midnight_decoding::ShieldedOutputInstruction
+pub fn midnight_decoding::ShieldedOutputInstruction::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::ShieldedOutputInstruction
+pub fn midnight_decoding::ShieldedOutputInstruction::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::ShieldedOutputInstruction
 impl core::marker::Freeze for midnight_decoding::ShieldedOutputInstruction
 impl core::marker::Move for midnight_decoding::ShieldedOutputInstruction
@@ -821,6 +1510,10 @@ pub fn midnight_decoding::ShieldedTransient::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::ShieldedTransient
 pub fn midnight_decoding::ShieldedTransient::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::ShieldedTransient
+impl serde_core::ser::Serialize for midnight_decoding::ShieldedTransient
+pub fn midnight_decoding::ShieldedTransient::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::ShieldedTransient
+pub fn midnight_decoding::ShieldedTransient::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::ShieldedTransient
 impl core::marker::Freeze for midnight_decoding::ShieldedTransient
 impl core::marker::Move for midnight_decoding::ShieldedTransient
@@ -842,6 +1535,10 @@ pub fn midnight_decoding::SystemTransaction::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::SystemTransaction
 pub fn midnight_decoding::SystemTransaction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::SystemTransaction
+impl serde_core::ser::Serialize for midnight_decoding::SystemTransaction
+pub fn midnight_decoding::SystemTransaction::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::SystemTransaction
+pub fn midnight_decoding::SystemTransaction::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::SystemTransaction
 impl core::marker::Freeze for midnight_decoding::SystemTransaction
 impl core::marker::Move for midnight_decoding::SystemTransaction
@@ -874,6 +1571,10 @@ pub fn midnight_decoding::Transaction::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::Transaction
 pub fn midnight_decoding::Transaction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::Transaction
+impl serde_core::ser::Serialize for midnight_decoding::Transaction
+pub fn midnight_decoding::Transaction::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::Transaction
+pub fn midnight_decoding::Transaction::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::Transaction
 impl core::marker::Freeze for midnight_decoding::Transaction
 impl core::marker::Move for midnight_decoding::Transaction
@@ -883,6 +1584,32 @@ impl core::marker::Unpin for midnight_decoding::Transaction
 impl core::marker::UnsafeUnpin for midnight_decoding::Transaction
 impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::Transaction
 impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::Transaction
+pub struct midnight_decoding::UnshieldedAddress(pub [u8; 32])
+impl midnight_decoding::UnshieldedAddress
+pub const fn midnight_decoding::UnshieldedAddress::as_bytes(&self) -> &[u8; 32]
+pub fn midnight_decoding::UnshieldedAddress::from_bech32m(&str, &midnight_decoding::Network) -> core::result::Result<Self, midnight_decoding::Error>
+pub const fn midnight_decoding::UnshieldedAddress::from_bytes([u8; 32]) -> Self
+pub fn midnight_decoding::UnshieldedAddress::to_bech32m(&self, &midnight_decoding::Network) -> core::result::Result<alloc::string::String, midnight_decoding::Error>
+impl core::clone::Clone for midnight_decoding::UnshieldedAddress
+pub fn midnight_decoding::UnshieldedAddress::clone(&self) -> Self
+impl core::cmp::Eq for midnight_decoding::UnshieldedAddress
+impl core::cmp::PartialEq for midnight_decoding::UnshieldedAddress
+pub fn midnight_decoding::UnshieldedAddress::eq(&self, &Self) -> bool
+impl core::fmt::Debug for midnight_decoding::UnshieldedAddress
+pub fn midnight_decoding::UnshieldedAddress::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for midnight_decoding::UnshieldedAddress
+pub fn midnight_decoding::UnshieldedAddress::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for midnight_decoding::UnshieldedAddress
+impl core::marker::StructuralPartialEq for midnight_decoding::UnshieldedAddress
+impl core::marker::Forget for midnight_decoding::UnshieldedAddress
+impl core::marker::Freeze for midnight_decoding::UnshieldedAddress
+impl core::marker::Move for midnight_decoding::UnshieldedAddress
+impl core::marker::Send for midnight_decoding::UnshieldedAddress
+impl core::marker::Sync for midnight_decoding::UnshieldedAddress
+impl core::marker::Unpin for midnight_decoding::UnshieldedAddress
+impl core::marker::UnsafeUnpin for midnight_decoding::UnshieldedAddress
+impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::UnshieldedAddress
+impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::UnshieldedAddress
 pub struct midnight_decoding::UnshieldedInput
 pub midnight_decoding::UnshieldedInput::intent_hash: [u8; 32]
 pub midnight_decoding::UnshieldedInput::output_no: u32
@@ -899,6 +1626,10 @@ pub fn midnight_decoding::UnshieldedInput::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::UnshieldedInput
 pub fn midnight_decoding::UnshieldedInput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::UnshieldedInput
+impl serde_core::ser::Serialize for midnight_decoding::UnshieldedInput
+pub fn midnight_decoding::UnshieldedInput::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::UnshieldedInput
+pub fn midnight_decoding::UnshieldedInput::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::UnshieldedInput
 impl core::marker::Freeze for midnight_decoding::UnshieldedInput
 impl core::marker::Move for midnight_decoding::UnshieldedInput
@@ -924,6 +1655,10 @@ pub fn midnight_decoding::UnshieldedOutput::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::UnshieldedOutput
 pub fn midnight_decoding::UnshieldedOutput::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::UnshieldedOutput
+impl serde_core::ser::Serialize for midnight_decoding::UnshieldedOutput
+pub fn midnight_decoding::UnshieldedOutput::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::UnshieldedOutput
+pub fn midnight_decoding::UnshieldedOutput::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::UnshieldedOutput
 impl core::marker::Freeze for midnight_decoding::UnshieldedOutput
 impl core::marker::Move for midnight_decoding::UnshieldedOutput
@@ -945,6 +1680,10 @@ pub fn midnight_decoding::UnshieldedOutputInstruction::eq(&self, &Self) -> bool
 impl core::fmt::Debug for midnight_decoding::UnshieldedOutputInstruction
 pub fn midnight_decoding::UnshieldedOutputInstruction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for midnight_decoding::UnshieldedOutputInstruction
+impl serde_core::ser::Serialize for midnight_decoding::UnshieldedOutputInstruction
+pub fn midnight_decoding::UnshieldedOutputInstruction::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for midnight_decoding::UnshieldedOutputInstruction
+pub fn midnight_decoding::UnshieldedOutputInstruction::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
 impl core::marker::Forget for midnight_decoding::UnshieldedOutputInstruction
 impl core::marker::Freeze for midnight_decoding::UnshieldedOutputInstruction
 impl core::marker::Move for midnight_decoding::UnshieldedOutputInstruction
@@ -955,6 +1694,9 @@ impl core::marker::UnsafeUnpin for midnight_decoding::UnshieldedOutputInstructio
 impl core::panic::unwind_safe::RefUnwindSafe for midnight_decoding::UnshieldedOutputInstruction
 impl core::panic::unwind_safe::UnwindSafe for midnight_decoding::UnshieldedOutputInstruction
 pub struct midnight_decoding::ViewingKey
+impl midnight_decoding::ViewingKey
+pub fn midnight_decoding::ViewingKey::from_bech32m(&str, &midnight_decoding::Network) -> core::result::Result<Self, midnight_decoding::Error>
+pub fn midnight_decoding::ViewingKey::to_bech32m(&self, &midnight_decoding::Network) -> core::result::Result<midnight_decoding::EncodedViewingKey, midnight_decoding::Error>
 impl midnight_decoding::ViewingKey
 pub fn midnight_decoding::ViewingKey::from_bytes([u8; 32]) -> core::result::Result<Self, midnight_decoding::Error>
 pub fn midnight_decoding::ViewingKey::from_hex(&str) -> core::result::Result<Self, midnight_decoding::Error>

@@ -181,7 +181,13 @@ pub const DEFAULT_MAX_WRITTEN_OUT_NODES: u64 = 1 << 20;
 ///   `max_transaction_size` and `max_items`, checking each list-length prefix
 ///   before upstream deserialization; the other fields do not apply to system
 ///   transactions.
+///
+/// With the `serde` feature, `Limits` deserializes any field values without
+/// checking them, so limits read from untrusted input can disable these
+/// guards (for example, `usize::MAX` everywhere). Load limits only from
+/// trusted configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub struct Limits {
     /// Maximum allowed length of the serialized transaction input, in bytes.

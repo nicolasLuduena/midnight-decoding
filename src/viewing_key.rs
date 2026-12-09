@@ -29,6 +29,7 @@ mod v9;
 /// Whether a decrypted shielded coin came from an offer's outputs or its
 /// transients.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum ShieldedCoinKind {
     /// A newly created shielded coin in [`crate::ShieldedOffer::outputs`].
     Output,
@@ -45,6 +46,7 @@ pub enum ShieldedCoinKind {
 /// [`ShieldedCoinKind::Output`]) or `offer.transients[coin.position]` (for
 /// [`ShieldedCoinKind::Transient`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DecryptedCoin {
     /// Index into [`Transaction::shielded_offers`] of the offer containing
     /// this coin.

@@ -36,6 +36,12 @@
 //!   (`mn_shield-addr`), and, together with a ledger feature,
 //!   `ViewingKey::to_bech32m` and `ViewingKey::from_bech32m`
 //!   (`mn_shield-esk`). Without the feature no Bech32 dependency is built.
+//! - The opt-in `serde` feature derives `serde::Serialize` and
+//!   `serde::Deserialize` on the version-neutral models (never on
+//!   `ViewingKey`). Deserializing does not repeat the checks that decoding
+//!   runs, such as tag and entry-point character filtering, block framing, or
+//!   limit bounds, so treat deserialized values as trusted data you wrote
+//!   yourself, not as a substitute for decoding untrusted bytes.
 
 #![warn(missing_docs)]
 #![cfg_attr(
@@ -103,6 +109,7 @@ pub use viewing_key::{DecryptedCoin, ShieldedCoinKind, ViewingKey};
 
 /// A Midnight ledger version known to this crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum LedgerVersion {
     /// Midnight Ledger 8.
@@ -135,6 +142,7 @@ impl fmt::Display for LedgerVersion {
 
 /// What kind of Midnight object a serialization tag identifies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum PayloadKind {
     /// A user transaction written by the given ledger version.
     Transaction(LedgerVersion),
@@ -148,6 +156,7 @@ pub enum PayloadKind {
 /// What [`inspect`] learned from serialized Midnight bytes without decoding
 /// their body.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Inspection {
     /// The full serialization tag at the front of the bytes, without the
     /// leading `midnight:` and trailing `:`, such as

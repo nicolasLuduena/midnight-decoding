@@ -36,6 +36,8 @@ Only a test-author commit (`test(<id>): freeze acceptance tests` or `test(<id>):
 - `tests/bech32_addresses.rs`
 - `tests/bech32_viewing_key.rs`
 - `tests/bech32_manifest.rs`
+- `tests/serde_manifest.rs`
+- `tests/serde_roundtrip.rs`
 
 ## Threat model and adversarial checks
 

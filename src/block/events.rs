@@ -14,6 +14,7 @@ use super::{DecodeError, Hash};
 
 /// Where in its block a runtime event happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Phase {
     /// Before the first extrinsic, as the block starts.
     Initialization,
@@ -25,6 +26,7 @@ pub enum Phase {
 
 /// A runtime event read with the runtime metadata.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Event {
     /// Block execution phase in which this event was emitted.
     pub phase: Phase,

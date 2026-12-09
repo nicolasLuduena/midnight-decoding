@@ -14,6 +14,7 @@ use crate::{ContractEvents, LedgerVersion};
 /// This description reflects only what the transaction bytes declare, not
 /// whether the chain accepted or applied the transaction.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Transaction {
     /// The transaction's hash as computed by the upstream ledger (the hash
     /// nodes and explorers identify the transaction by).
@@ -73,6 +74,7 @@ impl Transaction {
 ///
 /// More variants may be added in later versions.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum TransactionKind {
     /// A standard transaction composed of intents and optional shielded offers.
@@ -87,6 +89,7 @@ pub enum TransactionKind {
 /// expiration timestamp, and its own contract actions, unshielded offers, and
 /// Dust actions.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Intent {
     /// Segment number under which this intent is stored in the transaction.
     pub segment: u16,
@@ -110,6 +113,7 @@ pub struct Intent {
 /// [`Merged`](Self::Merged) identifier that remains stable across merges. A
 /// reward claim contributes a single [`Unique`](Self::Unique) identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum TransactionIdentifier {
     /// Identifier of a component of a standard transaction: the 32-byte
     /// compressed Pedersen commitment point.
@@ -179,6 +183,7 @@ impl TransactionIdentifier {
 
 /// Details of a [`TransactionKind::ClaimRewards`] transaction.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Claim {
     /// Source of the claimed Night.
     pub kind: ClaimKind,
@@ -192,6 +197,7 @@ pub struct Claim {
 ///
 /// More variants may be added in later versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum ClaimKind {
     /// Block production or staking rewards.
@@ -202,6 +208,7 @@ pub enum ClaimKind {
 
 /// Execution part of an intent or shielded offer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Part {
     /// Guaranteed part: applied atomically across all intents before any
     /// fallible part runs.
@@ -215,6 +222,7 @@ pub enum Part {
 ///
 /// More variants may be added in later versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum ActionKind {
     /// Invocation of one of a contract's entry points.
@@ -227,6 +235,7 @@ pub enum ActionKind {
 
 /// A contract action declared inside an intent.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ContractAction {
     /// Segment number of the intent that holds this action.
     pub segment: u16,
@@ -266,6 +275,7 @@ pub struct ContractAction {
 /// Ledger 9 on) entry-point IR (for example, removing an old verifier key
 /// before inserting its replacement).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct MaintenanceUpdate {
     /// Monotonic maintenance counter required by the contract's current
     /// maintenance authority to prevent replay.
@@ -280,6 +290,7 @@ pub struct MaintenanceUpdate {
 /// is valid UTF-8 without control characters, or `None` for non-text
 /// identifiers. More variants may be added in later versions.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum MaintenanceChange {
     /// Replaces the contract's maintenance authority.
@@ -310,6 +321,7 @@ pub enum MaintenanceChange {
 
 /// An unshielded coin spent by an intent.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct UnshieldedInput {
     /// Segment number of the intent spending this coin.
     pub segment: u16,
@@ -329,6 +341,7 @@ pub struct UnshieldedInput {
 
 /// An unshielded coin created by an intent.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct UnshieldedOutput {
     /// Segment number of the intent creating this coin.
     pub segment: u16,
@@ -361,6 +374,7 @@ pub struct UnshieldedOutput {
 /// same transaction ([`transients`](Self::transients)), and declared net value
 /// deltas per shielded token type ([`deltas`](Self::deltas)).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ShieldedOffer {
     /// `0` for the guaranteed offer (not tied to a single intent), or the
     /// intent's segment number for a fallible offer.
@@ -397,6 +411,7 @@ impl ShieldedOffer {
 
 /// A shielded coin spent by a [`ShieldedOffer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ShieldedInput {
     /// 32-byte nullifier that marks the spent shielded coin consumed on chain.
     pub nullifier: [u8; 32],
@@ -407,6 +422,7 @@ pub struct ShieldedInput {
 
 /// A shielded coin created by a [`ShieldedOffer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ShieldedOutput {
     /// 32-byte coin commitment added to the Zswap commitment tree on chain.
     pub commitment: [u8; 32],
@@ -422,6 +438,7 @@ pub struct ShieldedOutput {
 
 /// A shielded coin both created and spent within the same [`ShieldedOffer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ShieldedTransient {
     /// 32-byte nullifier of the transient coin's spend.
     pub nullifier: [u8; 32],
@@ -436,6 +453,7 @@ pub struct ShieldedTransient {
 
 /// Declared net value change for one shielded token type in a [`ShieldedOffer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ShieldedDelta {
     /// 32-byte shielded token type (coin color) identifier.
     pub token_type: [u8; 32],
@@ -452,6 +470,7 @@ pub struct ShieldedDelta {
 /// fees charged depend on block fee prices in chain state and are not stored
 /// in the transaction itself.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DustActions {
     /// Dust spends declared across all intents, in segment order.
     pub spends: Vec<DustSpend>,
@@ -483,6 +502,7 @@ impl DustActions {
 /// [`new_commitment`](Self::new_commitment)) for any remaining Dust balance.
 /// The spend's zero-knowledge proof is omitted from the neutral description.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DustSpend {
     /// Segment number of the intent holding this Dust spend.
     pub segment: u16,
@@ -508,6 +528,7 @@ pub struct DustSpend {
 /// [`dust_address`](Self::dust_address) to `None` deregisters the address.
 /// The registration's signature is omitted from the neutral description.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DustRegistration {
     /// Segment number of the intent holding this Dust registration.
     pub segment: u16,

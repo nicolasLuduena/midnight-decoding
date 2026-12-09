@@ -33,10 +33,10 @@ Layer-B heavy verification suite for local/desktop execution.
 Commands:
   all             Run powerset, api, mutants, and fuzz (default)
   powerset        Run clippy and tests across the full Cargo feature powerset
-  api             Compare live `cargo public-api --simplified` against api/public-api.txt
+  api             Compare live `cargo public-api --simplified --all-features` against api/public-api.txt
   mutants         Run `cargo mutants --in-diff` against ${MUTANTS_BASE:-origin/main}...HEAD
   fuzz            Seed fuzz corpora from tests/fixtures/ and run all fuzz targets
-  --update-api    Regenerate api/public-api.txt from live `cargo public-api --simplified`
+  --update-api    Regenerate api/public-api.txt from live `cargo public-api --simplified --all-features`
   -h, --help      Show this help message
 
 Options:
@@ -71,7 +71,7 @@ update_api() {
     tmp_api="$(mktemp)"
     trap 'rm -f "${tmp_api:-}"' RETURN
     echo "==> [api] regenerating ${API_SNAPSHOT}"
-    cargo public-api --simplified > "${tmp_api}"
+    cargo public-api --simplified --all-features > "${tmp_api}"
     mv "${tmp_api}" "${API_SNAPSHOT}"
     echo "==> [api] updated ${API_SNAPSHOT} ($(wc -l < "${API_SNAPSHOT}") lines)"
 }
@@ -86,7 +86,7 @@ run_api() {
     tmp_api="$(mktemp)"
     trap 'rm -f "${tmp_api:-}"' RETURN
     echo "==> [api] checking public API against ${API_SNAPSHOT}"
-    cargo public-api --simplified > "${tmp_api}"
+    cargo public-api --simplified --all-features > "${tmp_api}"
     if ! diff -u "${API_SNAPSHOT}" "${tmp_api}"; then
         echo >&2
         echo "error: public API drift detected against ${API_SNAPSHOT}" >&2

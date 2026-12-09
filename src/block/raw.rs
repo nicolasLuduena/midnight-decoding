@@ -28,6 +28,7 @@ pub type Hash = [u8; 32];
 
 /// A block named by its height and hash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct BlockRef {
     /// Block height (0 for genesis).
     pub height: u64,
@@ -48,6 +49,7 @@ impl std::fmt::Display for BlockRef {
 
 /// A raw Midnight block header.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Header {
     /// Hash of the parent block (all zeroes for genesis).
     pub parent_hash: Hash,
@@ -168,6 +170,7 @@ impl Header {
 
 /// A raw Midnight block: its header and its SCALE-encoded extrinsics.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Block {
     /// Block header.
     pub header: Header,

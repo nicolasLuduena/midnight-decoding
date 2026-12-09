@@ -79,6 +79,7 @@ enum Extensions {
 /// What an extrinsic does: the pallet and call it names, and the call's
 /// arguments.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Call {
     /// Pallet name as defined in the runtime metadata (e.g., `"Midnight"`).
     pub pallet: String,
@@ -97,6 +98,7 @@ impl Call {
 
 /// An extrinsic read with the runtime metadata.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Extrinsic {
     /// Whether the extrinsic carries a signature. Midnight transactions and
     /// the node's own inherents do not.

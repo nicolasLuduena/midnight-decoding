@@ -165,6 +165,7 @@ pub enum DecodeError {
 
 /// Decoded header of a Midnight block.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DecodedHeader {
     /// Block height (0 for genesis).
     pub height: u64,
@@ -187,6 +188,7 @@ pub struct DecodedHeader {
 
 /// Extracted Midnight payload carried by a decoded extrinsic, if any.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum ExtrinsicPayload {
     /// Serialized Midnight user transaction bytes from
     /// `Midnight.send_mn_transaction`, ready for [`crate::inspect`] or
@@ -203,6 +205,7 @@ pub enum ExtrinsicPayload {
 
 /// One decoded extrinsic inside a [`DecodedBlock`].
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DecodedExtrinsic {
     /// 0-based position of this extrinsic in the block.
     pub index: u32,
@@ -221,6 +224,7 @@ pub struct DecodedExtrinsic {
 /// A decoded Midnight block: its header (including timestamp) and all of its
 /// decoded extrinsics.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DecodedBlock {
     /// Decoded block header.
     pub header: DecodedHeader,
