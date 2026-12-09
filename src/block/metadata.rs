@@ -1566,6 +1566,45 @@ mod panic_containment_tests {
         );
     }
 
+    fn decoder_panicking_with_its_thread_name(
+        _: &mut &[u8],
+        _: u32,
+        _: &PortableRegistry,
+    ) -> Result<Value<u32>, scale_value::scale::DecodeError> {
+        panic!("on thread {:?}", std::thread::current().name())
+    }
+
+    /// The panic message of [`decoder_panicking_with_its_thread_name`] on a
+    /// value `levels` deep, decoded from a thread named `caller`.
+    fn thread_decoding(levels: usize) -> String {
+        std::thread::Builder::new()
+            .name("caller".into())
+            .spawn(move || {
+                let (types, ty, bytes) = nest(levels);
+                let mut input = bytes.as_slice();
+                decode_value_with(
+                    &types,
+                    ty,
+                    &mut input,
+                    decoder_panicking_with_its_thread_name,
+                )
+                .unwrap_err()
+                .to_string()
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_shallow_value_is_decoded_on_the_caller_s_thread_and_a_deep_one_on_its_own() {
+        let shallow = thread_decoding(3);
+        assert!(shallow.contains("Some(\"caller\")"), "{shallow}");
+
+        let deep = thread_decoding(INLINE_MAX_DEPTH + 10);
+        assert!(deep.contains("Some(\"midnight-scale-decode\")"), "{deep}");
+    }
+
     #[test]
     fn a_value_read_inline_or_on_the_deep_stack_moves_input_past_it() {
         for levels in [3, INLINE_MAX_DEPTH + 10] {
