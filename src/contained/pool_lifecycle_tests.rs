@@ -104,6 +104,37 @@ fn a_job_whose_worker_cannot_start_waits_for_a_busy_worker() {
 }
 
 #[test]
+fn a_worker_retiring_with_a_queued_job_starts_a_counted_replacement() {
+    let pool = Arc::new(Pool::new(SMALL_STACK, 1, WAIT, Pool::spawn_thread));
+
+    let (started, has_started) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let panicking = run_in_background(&pool, move || -> Result<(), ReadError> {
+        let _ = started.send(());
+        let _ = released.recv_timeout(WAIT);
+        panic!("retire with work queued");
+    });
+    has_started.recv_timeout(WAIT).unwrap();
+
+    let queued_job = run_in_background(&pool, || Ok(thread::current().id()));
+    eventually("the second job is queued", || queued(&pool) == 1);
+
+    release.send(()).unwrap();
+    assert_eq!(
+        panicking.recv_timeout(WAIT).unwrap(),
+        Err(Error::LedgerFailed(
+            "it panicked: retire with work queued".into()
+        ))
+    );
+    let replacement = queued_job.recv_timeout(WAIT).unwrap().unwrap();
+
+    // The replacement is the pool's one worker: it stays counted and takes
+    // the next job too.
+    assert_eq!(workers(&pool), 1);
+    assert_eq!(pool.run(|| Ok(thread::current().id())), Ok(replacement));
+}
+
+#[test]
 fn a_queued_job_gets_unavailable_when_the_last_worker_retires_unreplaced() {
     let pool = Arc::new(Pool::new(SMALL_STACK, 2, WAIT, first_start_only!()));
 

@@ -293,9 +293,16 @@ impl Pool {
     /// leaving the pool when none arrives within [`Pool::idle_ttl`].
     fn next_job(&self) -> Option<Job> {
         let mut state = self.lock();
+        let mut timed_out = false;
         loop {
             if let Some(job) = state.queue.pop_front() {
                 return Some(job);
+            }
+            // The queue was just found empty under the lock, so a job queued
+            // for this worker cannot be stranded by its exit.
+            if timed_out {
+                state.workers = state.workers.saturating_sub(1);
+                return None;
             }
             state.idle += 1;
             let (next, wait) = self
@@ -304,12 +311,7 @@ impl Pool {
                 .unwrap_or_else(PoisonError::into_inner);
             state = next;
             state.idle = state.idle.saturating_sub(1);
-            // A job queued for this worker is still in the queue under the
-            // lock, so exiting on an empty queue never strands one.
-            if wait.timed_out() && state.queue.is_empty() {
-                state.workers = state.workers.saturating_sub(1);
-                return None;
-            }
+            timed_out = wait.timed_out();
         }
     }
 }
