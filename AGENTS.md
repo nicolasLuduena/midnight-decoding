@@ -16,4 +16,4 @@ Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `doc
 
 ### Verification
 
-Protected fixtures/snapshots, untrusted-input decoder threat model (with `.opencodereview/rule.json`), and local/CI/Layer-B execution tiers. See `docs/agents/verification.md` (and gitignored `.agents/verification.local.md` for local models and remote targets).
+Protected fixtures/snapshots, untrusted-input decoder threat model, and local/CI/Layer-B execution tiers. See `docs/agents/verification.md` (and gitignored `.agents/verification.local.md` for local models and remote targets).

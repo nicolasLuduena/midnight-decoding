@@ -41,7 +41,7 @@ Only a test-author commit (`test(<id>): freeze acceptance tests` or `test(<id>):
 
 ## Threat model and adversarial checks
 
-Read by the Adversarial subagent in `code-review`. Path-scoped code rules live in `.opencodereview/rule.json`.
+Read by the Adversarial subagent in `code-review`.
 
 - Check byte-size, storage-node, child-reference, written-out-node, and list-length limits **before** upstream deserialization or heap pre-allocation from untrusted bytes.
 - Contain untrusted upstream and SCALE decoding against panics and deep recursion so hostile inputs become `Error::LedgerFailed` or `DecodeError::Malformed` rather than crashing the caller.
@@ -51,6 +51,9 @@ Read by the Adversarial subagent in `code-review`. Path-scoped code rules live i
 - Wipe secret key material on drop (`Zeroize`), redact `Debug`, and never derive `serde::Serialize` on secret keys (`ViewingKey`).
 - Use `strip_prefix("0x")` (never `trim_start_matches("0x")`) when parsing hex inputs, and reject trailing bytes after canonical payloads.
 - Bound in-memory caches and network buffers (`Follower::metadata_cache`, WebSocket message/frame sizes) against hostile or misbehaving nodes.
+- Treat every RPC response, header, block, metadata blob, and event from the node as untrusted: require explicit JSON-RPC `result` or `error` fields and validate SCALE framing before use.
+- Never silently ignore conflicting finalized heads at any remembered height on Trail; report `FollowError::FinalityViolation`.
+- Keep optional features isolated so `--no-default-features` pulls zero upstream ledger, SCALE, or async dependencies.
 
 ## Verification suites and execution tiers
 
