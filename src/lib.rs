@@ -32,7 +32,10 @@
 //!   coin's value, token type, and nonce across supported ledger versions.
 //! - The opt-in `serde` feature derives `serde::Serialize` and
 //!   `serde::Deserialize` on the version-neutral models (never on
-//!   `ViewingKey`).
+//!   `ViewingKey`). Deserializing does not repeat the checks that decoding
+//!   runs, such as tag and entry-point character filtering, block framing, or
+//!   limit bounds, so treat deserialized values as trusted data you wrote
+//!   yourself, not as a substitute for decoding untrusted bytes.
 
 #![warn(missing_docs)]
 #![cfg_attr(
